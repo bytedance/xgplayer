@@ -48,6 +48,7 @@ $sliderDragAfterShadow: 0 0 5px 0 rgba(0, 0, 0, 0.26);
     overflow: hidden;
     pointer-events: none;
     outline: none;
+    contain: layout style paint;
     > * {
       position: absolute;
     }
