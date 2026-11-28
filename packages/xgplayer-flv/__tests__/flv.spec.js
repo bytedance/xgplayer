@@ -161,6 +161,25 @@ describe('Flv', () => {
     expect(seamlessSwitch).toHaveBeenCalledTimes(1)
   })
 
+  test('reloads a video-on-demand FLV when switching during an in-flight load', async () => {
+    const video = document.createElement('video')
+    video.play = jest.fn().mockResolvedValue(undefined)
+    const flv = new Flv({ media: video })
+    // The first request has started, but it has not produced a key frame or finished.
+    loaderLoad.mockImplementationOnce(() => {})
+    try {
+      await flv.load('low.flv')
+      expect(loaderLoad).toHaveBeenLastCalledWith(expect.objectContaining({ url: 'low.flv' }))
+
+      await flv.switchURL('high.flv', true)
+
+      expect(loaderLoad).toHaveBeenLastCalledWith(expect.objectContaining({ url: 'high.flv' }))
+      expect(video.play).toHaveBeenCalled()
+    } finally {
+      await flv.destroy()
+    }
+  })
+
   test('isSupported', () => {
     expect(Flv.isSupported()).toBe(undefined)
   })
