@@ -366,7 +366,7 @@ export default class SubTitleParser {
 
   static parseVttText (text) {
     // 检测是否有语言标记包裹
-    const langMatch = /^(<?.+?>)/g.exec(text)
+    const langMatch = /^(<.+?>)/g.exec(text)
     let retText = ''; let tag = 'default'
     if (langMatch) {
       // eslint-disable-next-line no-useless-escape
