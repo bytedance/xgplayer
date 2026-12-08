@@ -279,7 +279,7 @@ util.deepCopy = function (dst, src) {
       }
       // eslint-disable-next-line no-undef
       if (util.typeOf(src[key]) === 'Object' && !(src[key] instanceof Node)) {
-        if (dst[key] === undefined || dst[key] === undefined) {
+        if (dst[key] === undefined || dst[key] === null) {
           dst[key] = src[key]
         } else {
           util.deepCopy(dst[key], src[key])
