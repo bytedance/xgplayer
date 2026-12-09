@@ -37,7 +37,7 @@ const MillSecondsSplitReg = /^([0-5]?\d)[.,](\d{1,3})$/
 function parseSecond (str) {
   const match = MillSecondsSplitReg.exec(str)
   if (match) {
-    return (Number(match[1]) * 1000 + Number(match[2])) / 1000
+    return Number(`${match[1]}.${match[2]}`)
   }
   return 0
 }
