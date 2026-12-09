@@ -10,12 +10,34 @@ const MAX_SILENT_FRAME_DURATION = 90000 // 1s
 const AUDIO_EXCETION_LOG_EMIT_DURATION = 5 * 90000 // 5s
 const MAX_VIDEO_FRAME_DURATION = 90000 // 1s
 const MAX_DTS_DELTA_WITH_NEXT_CHUNK = 90000 / 2 // 500ms
-const LARGE_AV_FIRST_FRAME_FORCE_FIX_THRESHOLD = 90000 * 5 // 5s
+const DEFAULT_LARGE_AV_GAP_THRESHOLD_SECONDS = 5
 
 export interface TsFixerConfig {
+  /** Split video/audio baseDts independently when first-frame A/V PTS offset exceeds `largeGapThreshold`. Default false. */
   forceFixLargeGap?: boolean
+  /** First-frame A/V PTS offset threshold (in seconds, default 5) for `forceFixLargeGap`. */
   largeGapThreshold?: number
+  /** Rewrite HEVC CRA_NUT to BLA_W_LP at decode boundaries and align overlapping HEVC chunks. Default false. */
   fixHevcDiscontinuity?: boolean
+  /** Fill missing AAC audio (>= 1s leading/inter-segment gaps and audio-less segments) with silent frames. Default true (set false to disable/rollback). */
+  fillMissingAudio?: boolean
+}
+
+interface CachedAacConfig {
+  codec: string
+  parsedCodec: string | null
+  sampleRate: number
+  channelCount: number
+  objectType: number
+  sampleRateIndex: number
+  config: number[]
+  sampleDuration: number
+}
+
+interface VideoWindow {
+  start: number
+  end: number
+  validDuration: number
 }
 
 export class TsFixer {
@@ -33,9 +55,12 @@ export class TsFixer {
   private _lastAudioExceptionGapDot: number
   private _lastAudioExceptionOverlapDot: number
   private _lastAudioExceptionLargeGapDot: number
-  private _needForceFixLargeGap: boolean | undefined
-  private _largeGapThreshold: number
+  private readonly _forceFixLargeGap: boolean
+  private _useSeparateTrackBaseDts: boolean
+  private readonly _largeGapThreshold: number
   private _fixHevcDiscontinuity: boolean | undefined
+  private readonly _fillMissingAudio: boolean
+  private _cachedAacConfig: CachedAacConfig | null
   private _lastVideoDts: number | undefined
   private _lastHevcSps: Uint8Array | undefined
   private lastAudioSample: AudioSample | undefined
@@ -65,12 +90,26 @@ export class TsFixer {
     this._lastAudioExceptionOverlapDot = 0
     this._lastAudioExceptionLargeGapDot = 0
 
-    this._needForceFixLargeGap = fixerConfig?.forceFixLargeGap
+    this._forceFixLargeGap = !!fixerConfig?.forceFixLargeGap
+    this._useSeparateTrackBaseDts = false
+    const largeGapSeconds =
+      fixerConfig?.largeGapThreshold ?? DEFAULT_LARGE_AV_GAP_THRESHOLD_SECONDS
     this._largeGapThreshold =
-      fixerConfig?.largeGapThreshold || LARGE_AV_FIRST_FRAME_FORCE_FIX_THRESHOLD
+      (largeGapSeconds > 0 ? largeGapSeconds : DEFAULT_LARGE_AV_GAP_THRESHOLD_SECONDS) *
+      90000
     this._fixHevcDiscontinuity = fixerConfig?.fixHevcDiscontinuity
+    this._fillMissingAudio = fixerConfig?.fillMissingAudio !== false
+    this._cachedAacConfig = null
     this._lastVideoDts = undefined
     this._lastHevcSps = undefined
+  }
+
+  private get _videoBaseDts(): number {
+    return this._useSeparateTrackBaseDts ? this._baseVideoDts : this._baseDts
+  }
+
+  private get _audioBaseDts(): number {
+    return this._useSeparateTrackBaseDts ? this._baseAudioDts : this._baseDts
   }
 
   fix(startTime = 0, discontinuity = false, contiguous = true) {
@@ -85,62 +124,25 @@ export class TsFixer {
 
     if (!vSamples.length && !aSamples.length) return
 
-    const firstVideoSample = vSamples[0]
-    const firstAudioSample = aSamples[0]
-    // consider av delta
-    let vaDelta = 0
-
-    if (vSamples.length && aSamples.length) {
-      vaDelta = firstVideoSample.dts - firstAudioSample.pts
+    const isInitialSegment = !this._baseDtsInited
+    if (!this._baseDtsInited && !discontinuity) {
+      this._calculateBaseDts(audioTrack, videoTrack)
     }
 
-    if (!this._baseDtsInited) {
-      this._calculateBaseDts(this.audioTrack, this.videoTrack)
-    }
+    const prevAudioEnd = contiguous ? this._audioNextPts : undefined
+    const prevVideoEnd = contiguous ? this._videoNextDts : undefined
 
-    // recalc baseDts
-    if (discontinuity) {
-      this._calculateBaseDts(this.audioTrack, this.videoTrack)
-      this._baseDts -= startTime
-      this._baseAudioDts -= startTime
-      this._baseVideoDts -= startTime
-    }
-
-    // id discontinue, recalc nextDts, consider av delta of firstframe
-    if (!contiguous) {
-      /**
-       *  segment.start = min(a, v)
-       *  segment.start
-       *      |
-       *      a
-       *       -- vaDelta --
-       *                   v
-       */
-      this._videoNextDts = vaDelta > 0 ? startTime + vaDelta : startTime
-      this._audioNextPts = vaDelta > 0 ? startTime : startTime - vaDelta
-
-      if (this._needForceFixLargeGap) {
-        this._videoNextDts = 0
-        this._audioNextPts = 0
-      }
-      const vDeltaToNextDts = firstVideoSample
-        ? firstVideoSample.dts - this._baseDts - this._videoNextDts
-        : 0
-      const aDeltaToNextDts = firstAudioSample
-        ? firstAudioSample.pts - this._baseDts - this._audioNextPts
-        : 0
-
-      if (Math.abs(vDeltaToNextDts || aDeltaToNextDts) > MAX_VIDEO_FRAME_DURATION) {
-        this._calculateBaseDts(this.audioTrack, this.videoTrack)
-        this._baseDts -= startTime
-      }
-    }
-
+    this._syncTimelineBoundary(startTime, discontinuity, contiguous)
     this._resetBaseDtsWhenStreamBreaked()
 
-    // fix audio first
-    this._fixAudio(audioTrack)
-
+    this._fixAudio(
+      audioTrack,
+      videoTrack,
+      contiguous,
+      prevAudioEnd,
+      prevVideoEnd,
+      isInitialSegment
+    )
     this._fixVideo(videoTrack)
 
     if (this.metadataTrack.exist()) {
@@ -157,6 +159,75 @@ export class TsFixer {
     if (audioTrack.samples.length) {
       audioTrack.baseMediaDecodeTime =
         (audioTrack.samples[0].pts * audioTrack.timescale) / 90000
+    }
+  }
+
+  private _resetContinuityState() {
+    this._audioNextPts = undefined
+    this._videoNextDts = undefined
+    this._audioTimestampBreak = false
+    this._videoTimestampBreak = false
+    this._lastAudioExceptionGapDot = 0
+    this._lastAudioExceptionOverlapDot = 0
+    this._lastAudioExceptionLargeGapDot = 0
+  }
+
+  /**
+   * Aligns baseDts and next-expected timestamps at playlist boundaries:
+   *
+   * 1. Explicit discontinuity (EXT-X-DISCONTINUITY or initial segment after load/switch):
+   *    Resets carried-over continuity state and anchors the new timeline at `startTime`.
+   *    - Normal (shared base):   raw min(a, v) ------------------> startTime
+   *    - forceFixLargeGap mode:  raw video / raw audio ----------> startTime (each track anchored independently)
+   *
+   * 2. Non-contiguous load within the same continuity counter (e.g. VOD seek):
+   *    Preserves existing baseDts unless raw timestamps drift > 1s from `startTime`,
+   *    while keeping first-frame A/V skew (`vaDelta`) intact:
+   *
+   *      startTime
+   *         |
+   *         a
+   *          --- vaDelta ---> v
+   */
+  private _syncTimelineBoundary(
+    startTime: number,
+    discontinuity: boolean,
+    contiguous: boolean
+  ) {
+    if (discontinuity) {
+      this._resetContinuityState()
+      this._calculateBaseDts(this.audioTrack, this.videoTrack)
+      this._anchorBaseDtsToStartTime(startTime)
+      return
+    }
+
+    if (contiguous) return
+
+    const firstVideoSample = this.videoTrack.samples[0]
+    const firstAudioSample = this.audioTrack.samples[0]
+    const vaDelta =
+      firstVideoSample && firstAudioSample
+        ? firstVideoSample.dts - firstAudioSample.pts
+        : 0
+
+    if (this._useSeparateTrackBaseDts) {
+      this._videoNextDts = startTime
+      this._audioNextPts = startTime
+    } else {
+      this._videoNextDts = vaDelta > 0 ? startTime + vaDelta : startTime
+      this._audioNextPts = vaDelta > 0 ? startTime : startTime - vaDelta
+    }
+
+    const vDeltaToNextDts = firstVideoSample
+      ? firstVideoSample.dts - this._videoBaseDts - this._videoNextDts
+      : 0
+    const aDeltaToNextDts = firstAudioSample
+      ? firstAudioSample.pts - this._audioBaseDts - this._audioNextPts
+      : 0
+
+    if (Math.abs(vDeltaToNextDts || aDeltaToNextDts) > MAX_VIDEO_FRAME_DURATION) {
+      this._calculateBaseDts(this.audioTrack, this.videoTrack)
+      this._anchorBaseDtsToStartTime(startTime)
     }
   }
 
@@ -236,13 +307,83 @@ export class TsFixer {
     })
   }
 
+  private _isHevcOverlapShift(videoTrack: VideoTrack, vDelta: number): boolean {
+    return (
+      !!this._fixHevcDiscontinuity &&
+      videoTrack.codecType === VideoCodecType.HEVC &&
+      vDelta > 0
+    )
+  }
+
+  private _getVideoRefSampleDuration(videoTrack: VideoTrack): number {
+    let refSampleDurationInt = 0
+    if (videoTrack.fpsNum && videoTrack.fpsDen) {
+      refSampleDurationInt =
+        videoTrack.timescale * (videoTrack.fpsDen / videoTrack.fpsNum)
+    }
+
+    // fps inaccuracy (< 10ms per frame)
+    if (refSampleDurationInt < 90 * 10) {
+      refSampleDurationInt = 0
+    }
+
+    if (!refSampleDurationInt) {
+      const samples = videoTrack.samples
+      // 100ms default
+      refSampleDurationInt =
+        samples.length === 1 ? 9000 : Math.floor(samples[1].dts - samples[0].dts)
+    }
+
+    return refSampleDurationInt
+  }
+
+  /**
+   * Estimates the segment's corrected video [start, end] (clamping abnormal jumps)
+   * for audio gap bounds.
+   */
+  private _getVideoWindow(videoTrack: VideoTrack): VideoWindow | undefined {
+    const samples = videoTrack.samples
+    if (!samples.length) return undefined
+
+    const rawStart = samples[0].dts - this._videoBaseDts
+    const vDelta = this._videoNextDts !== undefined ? this._videoNextDts - rawStart : 0
+    const start =
+      this._isHevcOverlapShift(videoTrack, vDelta) ||
+      Math.abs(vDelta) > MAX_DTS_DELTA_WITH_NEXT_CHUNK
+        ? (this._videoNextDts as number)
+        : rawStart
+
+    const refDuration = Math.min(
+      MAX_VIDEO_FRAME_DURATION,
+      Math.max(0, this._getVideoRefSampleDuration(videoTrack))
+    )
+    let validDuration = 0
+    for (let i = 0; i < samples.length; i++) {
+      let duration: number
+      if (i < samples.length - 1) {
+        duration = samples[i + 1].dts - samples[i].dts
+      } else if (samples[i - 1]) {
+        duration = Math.min(samples[i].dts - samples[i - 1].dts, refDuration)
+      } else {
+        duration = refDuration
+      }
+      if (duration > MAX_VIDEO_FRAME_DURATION || duration < 0) {
+        duration = refDuration
+      }
+      validDuration += Math.max(0, duration)
+    }
+    if (!Number.isFinite(validDuration) || validDuration <= 0) return undefined
+    return { start, end: start + validDuration, validDuration }
+  }
+
   private _fixVideo(videoTrack: VideoTrack) {
     const samples = videoTrack.samples
 
     if (!samples.length) return
+    const baseVideoDts = this._videoBaseDts
     samples.forEach((x) => {
-      x.dts -= this._needForceFixLargeGap ? this._baseVideoDts : this._baseDts
-      x.pts -= this._needForceFixLargeGap ? this._baseVideoDts : this._baseDts
+      x.dts -= baseVideoDts
+      x.pts -= baseVideoDts
     })
 
     if (this._videoNextDts === undefined) {
@@ -260,7 +401,7 @@ export class TsFixer {
 
     // Overlapping chunks can start behind the expected DTS. Shift the whole chunk so
     // composition offsets stay intact and correction does not oscillate around 500ms.
-    if (fixHevc && vDelta > 0) {
+    if (this._isHevcOverlapShift(videoTrack, vDelta)) {
       samples.forEach((x) => {
         x.dts += vDelta
         x.pts += vDelta
@@ -301,24 +442,7 @@ export class TsFixer {
       }
     }
 
-    let refSampleDurationInt = 0
-    if (videoTrack.fpsNum && videoTrack.fpsDen) {
-      refSampleDurationInt =
-        videoTrack.timescale * (videoTrack.fpsDen / videoTrack.fpsNum)
-    }
-
-    // fps inaccuracy
-    if (refSampleDurationInt < 90 * 10) {
-      // < 10ms per frame
-      refSampleDurationInt = 0
-    }
-
-    if (!refSampleDurationInt) {
-      const first = videoTrack.samples[0]
-      const second = videoTrack.samples[1]
-      // 100ms default
-      refSampleDurationInt = len === 1 ? 9000 : Math.floor(second.dts - first.dts)
-    }
+    const refSampleDurationInt = this._getVideoRefSampleDuration(videoTrack)
 
     // Anchor the next chunk to the actual output, not accumulated tail-duration estimates.
     if (fixHevc) this._videoNextDts = firstSample.dts
@@ -364,11 +488,35 @@ export class TsFixer {
     }
   }
 
-  private _fixAudio(audioTrack: AudioTrack) {
+  /**
+   * Audio timestamp fixing & missing-audio silence fill:
+   *
+   * 1. Empty audio segment (after initial segment established AAC):
+   *      Video: [videoStart =================== videoEnd]
+   *      Audio: [............ 补静音帧 .................]
+   *
+   * 2. Leading / inter-segment gap (>= 1s):
+   *      Prev:  [==== prevAudioEnd]
+   *      Curr:                     [... 补静音帧 ...][audioStart ========]
+   */
+  private _fixAudio(
+    audioTrack: AudioTrack,
+    videoTrack: VideoTrack,
+    contiguous: boolean,
+    prevAudioEnd: number | undefined,
+    prevVideoEnd: number | undefined,
+    isInitialSegment: boolean
+  ) {
     const samples = audioTrack.samples
+    if (!samples.length) {
+      if (this._fillMissingAudio) {
+        this._fillEmptyAudioSegment(audioTrack, videoTrack, contiguous, prevAudioEnd)
+      }
+      return
+    }
 
-    if (!samples.length) return
     if (audioTrack.codecType === AudioCodecType.MP3) {
+      this._updateCachedAacConfig(audioTrack, isInitialSegment)
       if (this.lastAudioSample) {
         samples.unshift(this.lastAudioSample)
       }
@@ -385,12 +533,224 @@ export class TsFixer {
       this.lastAudioSample = samples.pop()
       return
     }
+
+    const baseAudioDts = this._audioBaseDts
     samples.forEach((x) => {
-      x.pts -= this._needForceFixLargeGap ? this._baseAudioDts : this._baseDts
+      x.pts -= baseAudioDts
       x.dts = x.pts
     })
 
+    if (this._fillMissingAudio) {
+      this._backfillAudioLeadingGap(
+        audioTrack,
+        videoTrack,
+        contiguous,
+        prevAudioEnd,
+        prevVideoEnd
+      )
+    }
+
     this._doFixAudioInternal(audioTrack, samples, 90000)
+    this._updateCachedAacConfig(audioTrack, isInitialSegment)
+  }
+
+  /**
+   * Caches AAC parameters only when the initial segment had AAC (matches MSE audio SourceBuffer creation).
+   */
+  private _updateCachedAacConfig(audioTrack: AudioTrack, isInitialSegment: boolean) {
+    if (!this._fillMissingAudio) return
+    if (audioTrack.codecType !== AudioCodecType.AAC) {
+      this._cachedAacConfig = null
+      return
+    }
+    if (!isInitialSegment && !this._cachedAacConfig) return
+    if (
+      !audioTrack.sampleRate ||
+      !audioTrack.channelCount ||
+      !(audioTrack.parsedCodec || audioTrack.codec)
+    ) {
+      return
+    }
+    const sampleDuration =
+      audioTrack.sampleDuration || AAC.getFrameDuration(audioTrack.sampleRate, 90000)
+    this._cachedAacConfig = {
+      codec: audioTrack.codec,
+      parsedCodec: audioTrack.parsedCodec,
+      sampleRate: audioTrack.sampleRate,
+      channelCount: audioTrack.channelCount,
+      objectType: audioTrack.objectType,
+      sampleRateIndex: audioTrack.sampleRateIndex,
+      config: audioTrack.config.slice(),
+      sampleDuration
+    }
+  }
+
+  /**
+   * Synthesizes silent AAC frames across an audio-less segment once the timeline established AAC.
+   */
+  private _fillEmptyAudioSegment(
+    audioTrack: AudioTrack,
+    videoTrack: VideoTrack,
+    contiguous: boolean,
+    prevAudioEnd: number | undefined
+  ) {
+    const cached = this._cachedAacConfig
+    if (!cached) return
+    const videoWindow = this._getVideoWindow(videoTrack)
+    if (!videoWindow) return
+
+    const silentFrame = AAC.getSilentFrame(
+      cached.parsedCodec || cached.codec,
+      cached.channelCount
+    )
+    if (!silentFrame) return
+
+    const refSampleDuration =
+      cached.sampleDuration || AAC.getFrameDuration(cached.sampleRate, 90000)
+    if (refSampleDuration <= 0) return
+
+    const rawStart =
+      contiguous &&
+      prevAudioEnd !== undefined &&
+      Math.abs(prevAudioEnd - videoWindow.start) < MAX_SILENT_FRAME_DURATION
+        ? prevAudioEnd
+        : videoWindow.start
+    const fillStart = Math.max(0, rawStart)
+    const gap = videoWindow.end - fillStart
+    const maxAllowedGap = videoWindow.validDuration + MAX_SILENT_FRAME_DURATION
+    if (gap < refSampleDuration / 2 || gap > maxAllowedGap) return
+
+    audioTrack.codecType = AudioCodecType.AAC
+    audioTrack.codec = cached.codec
+    audioTrack.parsedCodec = cached.parsedCodec
+    audioTrack.sampleRate = cached.sampleRate
+    audioTrack.timescale = cached.sampleRate
+    audioTrack.formatTimescale = 90000
+    audioTrack.channelCount = cached.channelCount
+    audioTrack.objectType = cached.objectType
+    audioTrack.sampleRateIndex = cached.sampleRateIndex
+    audioTrack.config = cached.config.slice()
+    audioTrack.sampleDuration = refSampleDuration
+
+    const frameCount = Math.ceil(gap / refSampleDuration)
+    audioTrack.samples.push(
+      ...this._createSilentAudioSamples(
+        fillStart,
+        frameCount,
+        refSampleDuration,
+        silentFrame
+      )
+    )
+    audioTrack.warnings.push({
+      type: WarningType.AUDIO_FILLED,
+      reason: 'empty_audio_segment',
+      pts: videoWindow.end / 90,
+      nextPts: fillStart / 90,
+      count: frameCount,
+      refSampleDuration
+    })
+    this._audioNextPts = fillStart + frameCount * refSampleDuration
+  }
+
+  /**
+   * Prepends silent AAC frames when a >= 1s leading/inter-segment audio gap is observed on the next segment.
+   */
+  private _backfillAudioLeadingGap(
+    audioTrack: AudioTrack,
+    videoTrack: VideoTrack,
+    contiguous: boolean,
+    prevAudioEnd: number | undefined,
+    prevVideoEnd: number | undefined
+  ) {
+    if (audioTrack.codecType !== AudioCodecType.AAC || !audioTrack.timescale) return
+    const videoWindow = this._getVideoWindow(videoTrack)
+    if (!videoWindow) return
+
+    const firstAudioSample = audioTrack.samples[0]
+    const firstAudioPts = firstAudioSample.pts
+    // Skip continuous backfill if audio already broke or jumped outside this video window.
+    if (contiguous && this._audioNextPts !== undefined) {
+      if (
+        this._audioTimestampBreak ||
+        firstAudioPts < videoWindow.start - MAX_SILENT_FRAME_DURATION ||
+        firstAudioPts > videoWindow.end + MAX_SILENT_FRAME_DURATION
+      ) {
+        return
+      }
+    }
+
+    const targetStart =
+      prevAudioEnd !== undefined &&
+      prevAudioEnd < videoWindow.start + MAX_SILENT_FRAME_DURATION
+        ? Math.min(prevAudioEnd, videoWindow.start)
+        : videoWindow.start
+    const prevAudioShortage =
+      prevVideoEnd !== undefined && prevAudioEnd !== undefined
+        ? Math.max(0, prevVideoEnd - prevAudioEnd)
+        : 0
+    const maxAllowedGap =
+      videoWindow.validDuration + prevAudioShortage + MAX_SILENT_FRAME_DURATION
+
+    const safeTargetStart = Math.max(0, targetStart)
+    const gap = firstAudioPts - safeTargetStart
+    if (gap < MAX_SILENT_FRAME_DURATION || gap > maxAllowedGap) return
+
+    const silentFrame = AAC.getSilentFrame(
+      audioTrack.parsedCodec || audioTrack.codec,
+      audioTrack.channelCount
+    )
+    if (!silentFrame) return
+
+    if (!audioTrack.sampleDuration) {
+      audioTrack.sampleDuration = AAC.getFrameDuration(audioTrack.timescale, 90000)
+    }
+    const refSampleDuration = audioTrack.sampleDuration
+    if (refSampleDuration <= 0) return
+
+    const frameCount = Math.floor(gap / refSampleDuration)
+    if (frameCount <= 0) return
+
+    const fillStart = Math.max(0, firstAudioPts - frameCount * refSampleDuration)
+    audioTrack.samples.unshift(
+      ...this._createSilentAudioSamples(
+        fillStart,
+        frameCount,
+        refSampleDuration,
+        silentFrame
+      )
+    )
+    audioTrack.warnings.push({
+      type: WarningType.AUDIO_FILLED,
+      reason: 'leading_audio_gap',
+      pts: firstAudioPts / 90,
+      originPts: firstAudioSample.originPts,
+      nextPts: fillStart / 90,
+      count: frameCount,
+      refSampleDuration
+    })
+  }
+
+  private _createSilentAudioSamples(
+    startPts: number,
+    frameCount: number,
+    refSampleDuration: number,
+    silentFrame: Uint8Array
+  ): AudioSample[] {
+    const baseAudioDts = this._audioBaseDts
+    const samples: AudioSample[] = []
+    for (let i = 0; i < frameCount; i++) {
+      const silentPts = Math.floor(startPts + i * refSampleDuration)
+      const silentSample = new AudioSample(silentPts, silentFrame, undefined, undefined)
+      silentSample.originPts = Math.floor(baseAudioDts + silentPts)
+      samples.push(silentSample)
+    }
+    return samples
+  }
+
+  private _anchorBaseDtsToStartTime(startTime: number) {
+    this._baseDts -= startTime
+    this._baseAudioDts -= startTime
+    this._baseVideoDts -= startTime
   }
 
   private _calculateBaseDts(audioTrack: AudioTrack, videoTrack: VideoTrack) {
@@ -427,18 +787,13 @@ export class TsFixer {
         delta
       })
     }
-    if (
-      Number.isFinite(delta) &&
-      Math.abs(delta) > this._largeGapThreshold * MAX_SILENT_FRAME_DURATION
-    ) {
+    if (Number.isFinite(delta) && Math.abs(delta) > this._largeGapThreshold) {
       largeGap = true
     }
-    if (!this._baseDtsInited) {
-      if (largeGap && this._needForceFixLargeGap) {
-        this._needForceFixLargeGap = true
-      } else {
-        this._needForceFixLargeGap = false
-      }
+    this._useSeparateTrackBaseDts = this._forceFixLargeGap && largeGap
+    if (this._useSeparateTrackBaseDts && Number.isFinite(videoBaseDts)) {
+      // Keep shared _baseDts on the video timeline so metadata/SEI stay aligned.
+      this._baseDts = videoBaseDts
     }
     this._baseDtsInited = true
     return true
@@ -465,10 +820,19 @@ export class TsFixer {
       if (!calc) return
 
       // consider the expect dts for next frame
-      this._baseDts -= Math.min(
+      const nextBase = Math.min(
         this._audioNextPts as number,
         this._videoNextDts as number
       )
+      if (this._useSeparateTrackBaseDts) {
+        this._baseVideoDts -= this._videoNextDts as number
+        this._baseAudioDts -= this._audioNextPts as number
+        this._baseDts = this._baseVideoDts
+      } else {
+        this._baseDts -= nextBase
+        this._baseAudioDts -= nextBase
+        this._baseVideoDts -= nextBase
+      }
       this._videoTimestampBreak = false
       this._audioTimestampBreak = false
     }
@@ -518,6 +882,7 @@ export class TsFixer {
 
         audioTrack.warnings.push({
           type: WarningType.AUDIO_FILLED,
+          reason: 'frame_gap',
           pts: sample.pts / 90,
           originPts: sample.originPts,
           count,
@@ -525,20 +890,15 @@ export class TsFixer {
           refSampleDuration
         })
 
-        for (let j = 0; j < count; j++) {
-          const silentSample = new AudioSample(
-            Math.floor(nextPts),
-            silentFrame,
-            undefined,
-            undefined
-          )
-          silentSample.originPts = Math.floor(this._baseDts + nextPts)
-          samples.splice(i, 0, silentSample)
-          this._audioNextPts += refSampleDuration
-          i++
-        }
-
-        i--
+        const silentSamples = this._createSilentAudioSamples(
+          nextPts,
+          count,
+          refSampleDuration,
+          silentFrame
+        )
+        samples.splice(i, 0, ...silentSamples)
+        this._audioNextPts += count * refSampleDuration
+        i += count - 1
         // delta  <= -3 * refSampleDurationInt
         // delta  >= -500ms
       } else if (

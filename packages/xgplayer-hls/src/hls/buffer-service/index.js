@@ -59,6 +59,13 @@ export class BufferService {
     return Object.keys(this._mse._sourceBuffer).length
   }
 
+  get activeTracks() {
+    return {
+      hasVideo: !!this._mse?.getSourceBuffer?.(MSE.VIDEO),
+      hasAudio: !!this._mse?.getSourceBuffer?.(MSE.AUDIO)
+    }
+  }
+
   get msIsOpened() {
     return this._mse?.isOpened
   }

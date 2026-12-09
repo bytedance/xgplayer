@@ -978,18 +978,41 @@ export class Hls extends EventEmitter {
       this._seiService?.throw(media.currentTime, this.isLive)
     }
 
-    if (cfg.allowedStreamTrackChange && !cfg.softDecode && media.readyState) {
+    if (media.readyState) {
       this._checkStreamTrackChange(media.currentTime)
     }
   }
 
-  private _checkStreamTrackChange(time: number) {
+  /**
+   * Rebuilds MSE via switchURL when active SourceBuffers disagree with the playback position's tracks.
+   */
+  private _checkStreamTrackChange(time: number): boolean {
+    if (
+      !this.config.allowedStreamTrackChange ||
+      this.config.softDecode ||
+      this._urlSwitching ||
+      !this.config.url ||
+      !(this._bufferService.nbSb > 0)
+    ) {
+      return false
+    }
     const changedSeg = this._playlist.checkSegmentTrackChange(
       time,
-      this._bufferService.nbSb
+      this._bufferService.nbSb,
+      this._bufferService.activeTracks
     )
-    if (!changedSeg) return
-    if (this.config.url) this.switchURL(this.config.url, changedSeg.start + 0.2)
+    if (!changedSeg) return false
+
+    // Preserve exact playback position for current-segment mismatches; nudge slightly into an upcoming segment.
+    const isCurrentSeg = time >= changedSeg.start && time < changedSeg.end
+    const targetTime = isCurrentSeg
+      ? time
+      : changedSeg.start + Math.min(0.2, changedSeg.duration / 2)
+
+    this.switchURL(this.config.url, targetTime).catch((error) => {
+      logger.warn('stream track change switch failed', error)
+    })
+    return true
   }
 
   /**
@@ -1052,9 +1075,10 @@ export class Hls extends EventEmitter {
    * @private
    */
   private _tick = () => {
-    if (!this.media) return
-    this._startTick()
     const media = this.media
+    if (!media) return
+    if (this._checkStreamTrackChange(media.currentTime)) return
+    this._startTick()
     // const buffered = Buffer.get(media)
     const segLoaderError = this._segmentLoader.error
     this._onCheckQuotaExceeded()

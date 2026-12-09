@@ -136,4 +136,52 @@ describe('Playlist', () => {
     expect(playlist.streams).toEqual([])
   })
 
+  test('checkSegmentTrackChange detects bidirectional track mismatches and supports separate audio tracks', () => {
+    const playlist = new Playlist({ isLive: false })
+    const media = new MediaPlaylist()
+    media.live = false
+    media.segments = [
+      { url: '0', start: 0, duration: 4, hasVideo: true, hasAudio: false },
+      { url: '1', start: 4, duration: 4, hasVideo: true, hasAudio: true }
+    ].map((x, i) => {
+      const seg = new MediaSegment()
+      seg.url = x.url
+      seg.start = x.start
+      seg.duration = x.duration
+      seg.sn = i
+      seg.setTrackExist(x.hasVideo, x.hasAudio)
+      return seg
+    })
+    playlist.upsertPlaylist(media)
+
+    // 1-track MSE -> seek to 2-track segment
+    expect(
+      playlist.checkSegmentTrackChange(5, 1, { hasVideo: true, hasAudio: false })
+    ).toBe(media.segments[1])
+
+    // 2-track MSE -> seek back to 1-track (video-only) segment
+    expect(
+      playlist.checkSegmentTrackChange(2, 2, { hasVideo: true, hasAudio: true })
+    ).toBe(media.segments[0])
+
+    // Backward-compatible nbSb-only call (2 -> 1)
+    expect(playlist.checkSegmentTrackChange(2, 2)).toBe(media.segments[0])
+
+    // Matching tracks -> no switch until approaching boundary
+    expect(
+      playlist.checkSegmentTrackChange(2, 1, { hasVideo: true, hasAudio: false })
+    ).toBe(undefined)
+    expect(
+      playlist.checkSegmentTrackChange(3.8, 1, { hasVideo: true, hasAudio: false })
+    ).toBe(media.segments[1])
+
+    // Separate audio playlist: video seg has hasAudio=false, audio seg has hasAudio=true -> no false switch
+    const audioSeg = new MediaSegment()
+    audioSeg.setTrackExist(false, true)
+    jest.spyOn(playlist, 'getAudioSegment').mockReturnValue(audioSeg)
+    expect(
+      playlist.checkSegmentTrackChange(2, 2, { hasVideo: true, hasAudio: true })
+    ).toBe(undefined)
+  })
+
 })

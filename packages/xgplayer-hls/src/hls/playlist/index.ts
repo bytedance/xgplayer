@@ -207,17 +207,45 @@ export class Playlist {
     this._segmentPointer = stream.clearOldSegment(startTime, this._segmentPointer)
   }
 
-  checkSegmentTrackChange(cTime: number, nbSb: number): MediaSegment | undefined {
+  private _getSegmentTrackPresence(seg: MediaSegment) {
+    const audioSeg = this.getAudioSegment(seg)
+    return {
+      hasVideo: seg.hasVideo,
+      hasAudio: audioSeg ? audioSeg.hasAudio : seg.hasAudio
+    }
+  }
+
+  /**
+   * Returns the segment that requires an MSE track rebuild: either the current segment
+   * when its tracks disagree with active SourceBuffers, or the next segment within 0.3s
+   * of a track-change boundary.
+   */
+  checkSegmentTrackChange(
+    cTime: number,
+    nbSb: number,
+    activeTracks?: { hasVideo: boolean; hasAudio: boolean }
+  ): MediaSegment | undefined {
     const index = this.findSegmentIndexByTime(cTime)
     if (index === undefined) return
     const seg = this.getSegmentByIndex(index)
 
     if (!seg) return
 
-    if (!seg.hasAudio && !seg.hasVideo) return
+    const segTracks = this._getSegmentTrackPresence(seg)
+    if (!segTracks.hasAudio && !segTracks.hasVideo) return
 
-    // when seek
-    if (nbSb !== 2 && seg.hasAudio && seg.hasVideo) return seg
+    // Current segment tracks disagree with active MSE SourceBuffers (e.g. after seek/replay).
+    if (activeTracks && (activeTracks.hasVideo || activeTracks.hasAudio)) {
+      if (
+        activeTracks.hasVideo !== segTracks.hasVideo ||
+        activeTracks.hasAudio !== segTracks.hasAudio
+      ) {
+        return seg
+      }
+    } else if (nbSb > 0) {
+      const segTrackCount = Number(segTracks.hasVideo) + Number(segTracks.hasAudio)
+      if (nbSb !== segTrackCount) return seg
+    }
 
     // continuous play
     if (seg.end - cTime > 0.3) return
@@ -226,9 +254,15 @@ export class Playlist {
 
     if (!next) return
 
-    if (!next.hasAudio && !next.hasVideo) return
+    const nextTracks = this._getSegmentTrackPresence(next)
+    if (!nextTracks.hasAudio && !nextTracks.hasVideo) return
 
-    if (next.hasAudio !== seg.hasAudio || next.hasVideo !== seg.hasVideo) return next
+    if (
+      nextTracks.hasAudio !== segTracks.hasAudio ||
+      nextTracks.hasVideo !== segTracks.hasVideo
+    ) {
+      return next
+    }
   }
 
   feedbackLiveEdge(segment: MediaSegment, bufferEnd: number) {
