@@ -51,6 +51,7 @@ export interface TrackWarning {
   pts?: number
   originPts?: number
   count?: number
+  reason?: string
 }
 
 export type TrackExtension = Record<string, unknown>

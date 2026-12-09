@@ -67,8 +67,9 @@ export class Transmuxer {
           audioInitSegment,
           audioSegment
         } = this._remuxer.remux(needInit)
-        const v = concatUint8Array(videoInitSegment, videoSegment)
-        const a = concatUint8Array(audioInitSegment, audioSegment)
+        // Only emit a track when media samples exist; init-only output must not mark the track present.
+        const v = videoSegment ? concatUint8Array(videoInitSegment, videoSegment) : undefined
+        const a = audioSegment ? concatUint8Array(audioInitSegment, audioSegment) : undefined
         return [
           v ? { ...vParsed, data: v } : undefined,
           a ? { ...aParsed, data: a } : undefined

@@ -373,4 +373,57 @@ describe('Hls', () => {
     expect(clearAllBuffer).toHaveBeenCalled()
     expect(hls.currentStream).toBe(streams[1])
   })
+
+  test('switches on track mismatch during _onTimeupdate using exact currentTime for current segment', () => {
+    const localMedia = document.createElement('video')
+    Object.defineProperty(localMedia, 'readyState', { configurable: true, value: 4 })
+    localMedia.currentTime = 24.7
+    const hls = new Hls({ media: localMedia, url: 'https://example.com/timeshift.m3u8' })
+    const seg = {
+      sn: 6,
+      cc: 0,
+      start: 24,
+      duration: 4,
+      end: 28,
+      url: 'sn6.ts',
+      parentUrl: 'https://example.com/timeshift.m3u8'
+    }
+
+    hls._playlist.checkSegmentTrackChange = jest.fn().mockReturnValue(seg)
+    hls._bufferService.nbSb = 2
+    hls._bufferService.activeTracks = { hasVideo: true, hasAudio: true }
+
+    const switchURL = jest.spyOn(hls, 'switchURL').mockResolvedValue(undefined)
+
+    hls._onTimeupdate()
+
+    expect(switchURL).toHaveBeenCalledWith('https://example.com/timeshift.m3u8', 24.7)
+  })
+
+  test('recovers from stalled track mismatch during _tick fallback', () => {
+    const localMedia = document.createElement('video')
+    localMedia.currentTime = 41
+    const hls = new Hls({ media: localMedia, url: 'https://example.com/timeshift.m3u8' })
+    const seg = {
+      sn: 10,
+      cc: 0,
+      start: 40,
+      duration: 4,
+      end: 44,
+      url: 'sn10.ts',
+      parentUrl: 'https://example.com/timeshift.m3u8'
+    }
+
+    hls._playlist.checkSegmentTrackChange = jest.fn().mockReturnValue(seg)
+    hls._bufferService.nbSb = 1
+    hls._bufferService.activeTracks = { hasVideo: true, hasAudio: false }
+
+    const startTick = jest.spyOn(hls, '_startTick')
+    const switchURL = jest.spyOn(hls, 'switchURL').mockResolvedValue(undefined)
+
+    hls._tick()
+
+    expect(switchURL).toHaveBeenCalledWith('https://example.com/timeshift.m3u8', 41)
+    expect(startTick).not.toHaveBeenCalled()
+  })
 })
