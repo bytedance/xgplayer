@@ -48,6 +48,10 @@ Each subtitle item can provide one of the following content sources:
 - `stringContent`: subtitle source text.
 - `list`: parsed items with `start`, `end`, and `text` fields.
 
+Text subtitles support WebVTT, SRT, and ASS. WebVTT and SRT timestamps use
+milliseconds, while ASS timestamps use centiseconds; all are converted to
+seconds for synchronization.
+
 ## Options
 
 | Option | Default | Description |
