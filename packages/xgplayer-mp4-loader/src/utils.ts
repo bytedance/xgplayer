@@ -1,4 +1,58 @@
+import type { MP4LoaderConfig } from './config'
 import GopItem from './gopItem'
+
+export type SegmentRange = [number, number] | [number, '']
+
+export interface SegmentFrame {
+  index: number
+  dts: number
+  pts: number
+  duration: number
+  size: number
+  offset: number
+  startTime?: number
+  keyframe?: boolean
+  gopId?: number
+}
+
+export interface MediaSegment {
+  index: number
+  startTime: number
+  endTime: number
+  duration: number
+  range: SegmentRange
+  frames: SegmentFrame[]
+}
+
+export interface TrackSegmentsResult {
+  videoSegments: MediaSegment[]
+  audioSegments: MediaSegment[]
+}
+
+export interface MP4Meta {
+  kid: string | null
+  videoCodec: string
+  audioCodec: string
+  width: number
+  height: number
+  videoTimescale: number
+  audioChannelCount: number
+  audioSampleRate: number
+  duration: number
+  audioTimescale: number
+  moov: any
+  isFragmentMP4?: boolean
+}
+
+interface CttsCursorInfo {
+  offset?: number
+  usedCttsIdx?: number
+  beforeFrameNum?: number
+}
+
+interface TrafSegmentFrame extends SegmentFrame {
+  startTime: number
+}
 
 const TFHDFlag = {
   BASE_DATA_OFFSET: 1,
@@ -28,34 +82,53 @@ const SampleFlag = {
   DEPENDS_YES: 16777216
 }
 
-export function trafToSegments (traf, trex = {}, moofOffset, segDuration, timescale) {
+export function trafToSegments(
+  traf: any,
+  trex: any = {},
+  moofOffset: number,
+  segDuration: number,
+  timescale: number
+): MediaSegment[] {
   const { tfhd, trun, tfdt } = traf
   const { samples: trunSamples, flags: trunFlags } = trun
   const { flags: tfhdFlags } = tfhd
 
   // const defaultSampleDescriptionIndex = tfhdFlags & TFHDFlag.SAMPLE_DESC ? tfhd.sampleDescriptionIndex : (trex.defaultSampleDescriptionIndex || 1)
-  const defaultSampleDuration = tfhdFlags & TFHDFlag.SAMPLE_DUR ? tfhd.defaultSampleDuration : (trex.defaultSampleDuration || 0)
-  const defaultSampleSize = tfhdFlags & TFHDFlag.SAMPLE_SIZE ? tfhd.defaultSampleSize : (trex.defaultSampleSize || 0)
-  const defaultSampleFlags = tfhdFlags & TFHDFlag.SAMPLE_FLAG ? tfhd.defaultSampleFlags : (trex.defaultSampleFlags || 0)
-  const startOffset = tfhdFlags & TFHDFlag.BASE_DATA_OFFSET ? tfhd.baseDataOffset : (tfhdFlags & TFHDFlag.DEFAULT_BASE_IS_MOOF ? moofOffset : 0)
+  const defaultSampleDuration =
+    tfhdFlags & TFHDFlag.SAMPLE_DUR
+      ? tfhd.defaultSampleDuration
+      : trex.defaultSampleDuration || 0
+  const defaultSampleSize =
+    tfhdFlags & TFHDFlag.SAMPLE_SIZE
+      ? tfhd.defaultSampleSize
+      : trex.defaultSampleSize || 0
+  const defaultSampleFlags =
+    tfhdFlags & TFHDFlag.SAMPLE_FLAG
+      ? tfhd.defaultSampleFlags
+      : trex.defaultSampleFlags || 0
+  const startOffset =
+    tfhdFlags & TFHDFlag.BASE_DATA_OFFSET
+      ? tfhd.baseDataOffset
+      : tfhdFlags & TFHDFlag.DEFAULT_BASE_IS_MOOF
+        ? moofOffset
+        : 0
 
-  const frames = []
-  const gops = []
+  const frames: TrafSegmentFrame[] = []
+  const gops: TrafSegmentFrame[][] = []
 
-  for (let lastDts = 0, startTime = 0, gopId = 0, totalOffset = startOffset, i = 0; i < trunSamples.length; i++) {
-    const frame = {}
-    frame.index = i
-    frame.size = trunFlags & TRUNFlag.SIZE ? trunSamples[i].size : defaultSampleSize
-    frame.duration = trunFlags & TRUNFlag.DURATION ? trunSamples[i].duration : defaultSampleDuration
-    frame.dts = lastDts > 0 ? lastDts : (tfdt ? tfdt.baseMediaDecodeTime : 0)
-    frame.startTime = startTime
-    if (trunFlags & TRUNFlag.CTS_OFFSET) {
-      frame.pts = frame.dts + trunSamples[i].cts
-    } else {
-      frame.pts = frame.dts
-    }
-    lastDts = frame.dts + frame.duration
-    startTime += frame.duration
+  for (
+    let lastDts = 0, startTime = 0, gopId = 0, totalOffset = startOffset, i = 0;
+    i < trunSamples.length;
+    i++
+  ) {
+    const size = trunFlags & TRUNFlag.SIZE ? trunSamples[i].size : defaultSampleSize
+    const duration =
+      trunFlags & TRUNFlag.DURATION ? trunSamples[i].duration : defaultSampleDuration
+    const dts = lastDts > 0 ? lastDts : tfdt ? tfdt.baseMediaDecodeTime : 0
+    const frameStartTime = startTime
+    const pts = trunFlags & TRUNFlag.CTS_OFFSET ? dts + trunSamples[i].cts : dts
+    lastDts = dts + duration
+    startTime += duration
 
     let sampleFlags = defaultSampleFlags
     if (trunFlags & TRUNFlag.FLAG) {
@@ -63,27 +136,38 @@ export function trafToSegments (traf, trex = {}, moofOffset, segDuration, timesc
     } else if (0 === i && trunFlags & TRUNFlag.FIRST_FLAG) {
       sampleFlags = trun.firstSampleFlag
     }
-    frame.offset = totalOffset
-    frame.keyframe = !(sampleFlags & (SampleFlag.IS_NON_SYNC | SampleFlag.DEPENDS_YES))
+    const keyframe = !(sampleFlags & (SampleFlag.IS_NON_SYNC | SampleFlag.DEPENDS_YES))
+    if (keyframe) {
+      gopId++
+    }
+    const frame: TrafSegmentFrame = {
+      index: i,
+      size,
+      duration,
+      dts,
+      startTime: frameStartTime,
+      pts,
+      offset: totalOffset,
+      keyframe,
+      gopId
+    }
     totalOffset += frame.size
     frames.push(frame)
     if (frame.keyframe) {
-      gopId++
       gops.push([frame])
     } else if (gops.length) {
       gops[gops.length - 1].push(frame)
     }
-    frame.gopId = gopId
   }
 
   const len = frames.length
-  if (!len || (!frames[0].keyframe)) return []
+  if (!len || !frames[0].keyframe) return []
 
   let time = 0
-  let lastFrame
-  const segments = []
+  let lastFrame: TrafSegmentFrame
+  const segments: MediaSegment[] = []
   const scaledDuration = segDuration * timescale
-  let segmentFrames = []
+  let segmentFrames: TrafSegmentFrame[] = []
 
   // 合并gop至segments，以segDuration作为参考
   for (let i = 0, len = gops.length; i < len; i++) {
@@ -94,7 +178,9 @@ export function trafToSegments (traf, trex = {}, moofOffset, segDuration, timesc
       lastFrame = segmentFrames[segmentFrames.length - 1]
       segments.push({
         index: segments.length,
-        startTime: (segments[segments.length - 1]?.endTime || segmentFrames[0].startTime / timescale),
+        startTime:
+          segments[segments.length - 1]?.endTime ||
+          segmentFrames[0].startTime / timescale,
         endTime: (lastFrame.startTime + lastFrame.duration) / timescale,
         duration: time / timescale,
         range: [segmentFrames[0].offset, lastFrame.offset + lastFrame.size],
@@ -108,24 +194,24 @@ export function trafToSegments (traf, trex = {}, moofOffset, segDuration, timesc
   return segments
 }
 
-export function sidxToSegments (moov, sidx) {
-  const tracks = moov.trak
+export function sidxToSegments(moov: any, sidx?: any): TrackSegmentsResult | undefined {
+  const tracks: any[] | undefined = moov.trak
   if (!tracks || !tracks.length) return
-  const videoTrack = tracks.find(t => t.mdia?.hdlr?.handlerType === 'vide')
-  const audioTrack = tracks.find(t => t.mdia?.hdlr?.handlerType === 'soun')
+  const videoTrack = tracks.find((t) => t.mdia?.hdlr?.handlerType === 'vide')
+  const audioTrack = tracks.find((t) => t.mdia?.hdlr?.handlerType === 'soun')
   if (!videoTrack && !audioTrack) return
 
-  let audioSegments = []
-  let videoSegments = []
+  let audioSegments: MediaSegment[] = []
+  let videoSegments: MediaSegment[] = []
   if (sidx) {
-    const segments = []
+    const segments: MediaSegment[] = []
     let prevTime = 0
     let prevOffset = sidx.start + sidx.size
-    sidx.references.forEach((ref, i) => {
+    sidx.references.forEach((ref: any, i: number) => {
       segments.push({
         index: i,
         startTime: prevTime,
-        endTime: prevTime + (ref.subsegment_duration / sidx.timescale),
+        endTime: prevTime + ref.subsegment_duration / sidx.timescale,
         duration: ref.subsegment_duration / sidx.timescale,
         range: [prevOffset, prevOffset + ref.referenced_size - 1],
         frames: []
@@ -138,19 +224,25 @@ export function sidxToSegments (moov, sidx) {
   } else {
     // 如果sidx不存在，则代表后续的segments无法通过seek读取
     // 把整段fmp4当作一个segment，使用开区间range即可
-    const getTrakSegments = (box) => {
+    const getTrakSegments = (box: any): MediaSegment[] => {
       if (!box) return []
-      return [{
-        index: 0,
-        startTime: 0,
-        endTime: box.duration / box.timescale,
-        duration: box.duration / box.timescale,
-        range: [moov.start + moov.size, ''],
-        frames: []
-      }]
+      return [
+        {
+          index: 0,
+          startTime: 0,
+          endTime: box.duration / box.timescale,
+          duration: box.duration / box.timescale,
+          range: [moov.start + moov.size, ''],
+          frames: []
+        }
+      ]
     }
-    videoSegments = getTrakSegments(moov.mvhd.duration ? moov.mvhd : videoTrack.mdia?.mdhd)
-    audioSegments = getTrakSegments(moov.mvhd.duration ? moov.mvhd : audioTrack.mdia?.mdhd)
+    videoSegments = getTrakSegments(
+      moov.mvhd.duration ? moov.mvhd : videoTrack.mdia?.mdhd
+    )
+    audioSegments = getTrakSegments(
+      moov.mvhd.duration ? moov.mvhd : audioTrack.mdia?.mdhd
+    )
   }
 
   return {
@@ -159,7 +251,7 @@ export function sidxToSegments (moov, sidx) {
   }
 }
 
-function isEdtsApplicable () {
+function isEdtsApplicable(): boolean {
   let flag = true
   const userAgent = navigator.userAgent || ''
   const isFirefox = /Firefox\//i.test(userAgent)
@@ -178,27 +270,30 @@ function isEdtsApplicable () {
   return flag
 }
 
-export function moovToSegments (moov, config) {
+export function moovToSegments(
+  moov: any,
+  config: MP4LoaderConfig
+): TrackSegmentsResult | undefined {
   const { segmentDuration } = config
-  const tracks = moov.trak
+  const tracks: any[] | undefined = moov.trak
   if (!tracks || !tracks.length) return
-  const videoTrack = tracks.find(t => t.mdia?.hdlr?.handlerType === 'vide')
-  const audioTrack = tracks.find(t => t.mdia?.hdlr?.handlerType === 'soun')
+  const videoTrack = tracks.find((t) => t.mdia?.hdlr?.handlerType === 'vide')
+  const audioTrack = tracks.find((t) => t.mdia?.hdlr?.handlerType === 'soun')
   if (!videoTrack && !audioTrack) return
 
-  let videoSegments = []
-  let audioSegments = []
+  let videoSegments: MediaSegment[] = []
+  let audioSegments: MediaSegment[] = []
 
-  let segmentDurations
+  let segmentDurations: number[] | undefined
   if (videoTrack) {
-    videoSegments = getSegments('video', videoTrack, segmentDuration, config)
-    segmentDurations = videoSegments.map(x => x.duration)
+    videoSegments = getSegments('video', videoTrack, segmentDuration as number, config)
+    segmentDurations = videoSegments.map((x) => x.duration)
   }
   if (audioTrack) {
     audioSegments = getSegments(
       'audio',
       audioTrack,
-      segmentDuration,
+      segmentDuration as number,
       config,
       segmentDurations,
       videoSegments
@@ -210,15 +305,16 @@ export function moovToSegments (moov, config) {
   }
 }
 
-function getSegments (
-  type,
-  track,
-  segDuration,
-  config,
-  segmentDurations = [],
-  videoSegments
-) {
-  const { fixEditListOffset, fixEditListOffsetThreshold, audioGroupingStrategy, memoryOpt } = config
+function getSegments(
+  type: 'video' | 'audio',
+  track: any,
+  segDuration: number,
+  config: MP4LoaderConfig,
+  segmentDurations: number[] = [],
+  videoSegments: MediaSegment[] = []
+): MediaSegment[] {
+  const { fixEditListOffset, fixEditListOffsetThreshold, memoryOpt, enableSeekEndFix } =
+    config
   const stbl = track.mdia?.minf?.stbl
   if (!stbl) {
     return []
@@ -250,46 +346,47 @@ function getSegments (
     }
   }
 
-  const frames = []
-  const gop = []
-  const gopDuration = []
-  let gopMinPtsArr = [] // 记录每个gop中最小的pts，用于计算每个gop的startTime
-  let gopMaxPtsFrameIdxArr = [] // 记录每个gop中最大的pts，用于计算每个gop的endTime
+  const frames: SegmentFrame[] = []
+  const gop: (SegmentFrame[] | GopItem)[] = []
+  const gopDuration: number[] = []
+  let gopMinPtsArr: number[] = [] // 记录每个gop中最小的pts，用于计算每个gop的startTime
+  let gopMaxPtsFrameIdxArr: number[] = [] // 记录每个gop中最大的pts，用于计算每个gop的endTime
   const stscEntries = stsc.entries
   const stcoEntries = stco.entries
   const stszEntrySizes = stsz.entrySizes
   const stssEntries = stss?.entries
   const cttsEntries = ctts?.entries
-  const cttsArr = []
-  const keyframeMap = {}
+  const cttsArr: number[] = []
+  const keyframeMap: Record<number, boolean> = {}
   if (!memoryOpt) {
     if (cttsEntries) {
-      cttsEntries.forEach(({ count, offset }) => {
+      cttsEntries.forEach(({ count, offset }: { count: number; offset: number }) => {
         for (let i = 0; i < count; i++) {
           cttsArr.push(offset)
         }
       })
     }
     if (stssEntries) {
-      stssEntries.forEach(x => {
+      stssEntries.forEach((x: number) => {
         keyframeMap[x - 1] = true
       })
     }
   }
 
-  let frame
-  let duration
+  let frame: SegmentFrame
+  let duration: number
   // let startTime = 0
   let pos = 0
   let chunkIndex = 0
   let chunkRunIndex = 0
   let offsetInChunk = 0
   let lastSampleInChunk = stscEntries.length > 0 ? stscEntries[0].samplesPerChunk : 0
-  let lastChunkInRun = stscEntries.length > 1 && stscEntries[1] ? stscEntries[1].firstChunk - 1 : Infinity
+  let lastChunkInRun =
+    stscEntries.length > 1 && stscEntries[1] ? stscEntries[1].firstChunk - 1 : Infinity
   let dts = 0
   let gopId = -1
   let editListApplied = false
-  const beforeCttsInfo = {}
+  const beforeCttsInfo: CttsCursorInfo = {}
 
   if (cttsEntries?.length > 0 && editListOffset > 0) {
     // 参考chromium原生播放时，ffmpeg_demuxer处理edts后的逻辑：
@@ -301,37 +398,39 @@ function getSegments (
   }
 
   track.editListApplied = editListApplied
-  let curSyncSampleNum
+  let curSyncSampleNum: number | undefined
   if (memoryOpt) {
     curSyncSampleNum = stssEntries?.shift()
   }
-  stts.entries.forEach(({ count, delta }) => {
+  stts.entries.forEach(({ count, delta }: { count: number; delta: number }) => {
     duration = delta // in timescale
     for (let i = 0; i < count; i++) {
-      frame = {
-        dts,
-        duration,
-        size: stszEntrySizes[pos] || stsz.sampleSize,
-        offset: stcoEntries[chunkIndex] + offsetInChunk,
-        index: pos
-      }
+      let pts: number | undefined
       // 计算pts
       if (cttsEntries) {
         if (memoryOpt) {
           getCTTSOffset(cttsEntries, pos, beforeCttsInfo)
-          frame.pts = dts + (beforeCttsInfo?.offset || 0)
+          pts = dts + (beforeCttsInfo?.offset || 0)
         } else {
           if (cttsArr && pos < cttsArr.length) {
-            frame.pts = dts + cttsArr[pos]
+            pts = dts + cttsArr[pos]
           }
         }
       }
       if (editListOffset === 0 && pos === 0) {
-        frame.pts = 0
+        pts = 0
       }
       // 补足音频的pts
-      if (frame.pts === undefined) {
-        frame.pts = frame.dts
+      if (pts === undefined) {
+        pts = dts
+      }
+      frame = {
+        dts,
+        pts,
+        duration,
+        size: stszEntrySizes[pos] || stsz.sampleSize,
+        offset: stcoEntries[chunkIndex] + offsetInChunk,
+        index: pos
       }
       if (stssEntries) {
         if (memoryOpt) {
@@ -347,24 +446,24 @@ function getSegments (
         if (frame.keyframe) {
           gopId++
           if (!memoryOpt) {
-            gop.push([frame])
+            ;(gop as SegmentFrame[][]).push([frame])
             gopDuration.push(frame.duration)
           } else {
             const gopItem = new GopItem()
             gopItem.appendFrame(frame)
-            gop.push(gopItem)
+            ;(gop as GopItem[]).push(gopItem)
           }
         } else {
           if (!memoryOpt) {
-            gop[gop.length - 1].push(frame)
+            ;(gop as SegmentFrame[][])[gop.length - 1].push(frame)
             gopDuration[gop.length - 1] += frame.duration
           } else {
-            gop[gop.length - 1].appendFrame(frame)
+            ;(gop as GopItem[])[gop.length - 1].appendFrame(frame)
           }
         }
         frame.gopId = gopId
         if (memoryOpt) {
-          gop[gop.length - 1].calMinMaxPts(frame)
+          ;(gop as GopItem[])[gop.length - 1].calMinMaxPts(frame)
         }
       }
       if (!memoryOpt) {
@@ -413,19 +512,22 @@ function getSegments (
     return []
   }
 
-  const segments = []
-  let segFrames = []
+  const segments: MediaSegment[] = []
+  let segFrames: SegmentFrame[] = []
   let time = 0
-  let adjust = 0
   let segMinPts = 0
   let segMaxPts = 0
-  let segLastFrames
-  let segMaxPtsFrame
-  const pushSegment = (duration, startGopIdx, endGopIdx) => {
+  let segLastFrames: SegmentFrame
+  let segMaxPtsFrame: SegmentFrame
+  const pushSegment = (duration: number, startGopIdx: number, endGopIdx: number) => {
     segLastFrames = segFrames[segFrames.length - 1]
     if (memoryOpt) {
-      segMinPts = gop?.length > 0 ? gop[startGopIdx].minPts : segFrames[0].pts
-      segMaxPts = gop?.length > 0 ? gop[endGopIdx].maxPts : (segLastFrames.pts + segLastFrames.duration)
+      const gopList = gop as GopItem[]
+      segMinPts = gopList?.length > 0 ? gopList[startGopIdx].minPts : segFrames[0].pts
+      segMaxPts =
+        gopList?.length > 0
+          ? gopList[endGopIdx].maxPts
+          : segLastFrames.pts + segLastFrames.duration
     } else {
       segMinPts = gopMinPtsArr[startGopIdx]
       segMaxPtsFrame = frames[gopMaxPtsFrameIdxArr[endGopIdx]]
@@ -446,10 +548,6 @@ function getSegments (
       frames: segFrames
     })
 
-    if (audioGroupingStrategy !== 1) {
-      time = 0
-    }
-
     segFrames = []
   }
 
@@ -458,11 +556,13 @@ function getSegments (
     const duration = segDuration * timescale
     for (let i = 0, l = gop.length; i < l; i++) {
       if (memoryOpt) {
-        time += gop[i].dur
-        segFrames.push(...gop[i].frames)
+        const gopItem = gop[i] as GopItem
+        time += gopItem.dur
+        segFrames.push(...gopItem.frames)
       } else {
+        const gopFrames = gop[i] as SegmentFrame[]
         time += gopDuration[i]
-        segFrames.push(...gop[i])
+        segFrames.push(...gopFrames)
       }
       if (i + 1 < l) {
         if (i === 0 || time > duration) {
@@ -482,70 +582,62 @@ function getSegments (
       gopMaxPtsFrameIdxArr = []
     }
     let duration = segmentDurations[0] || segDuration
-
-    if (audioGroupingStrategy === 1) {
-      for (let i = 0, nextEndTime; i < l; i++) {
-        const curFrame = frames[i]
-        const nextFrame = frames[i + 1]
-        const isFinalFrame = i === l - 1
-        segFrames.push(curFrame)
-        time += curFrame.duration
-        const curEndTime = nextEndTime || time / timescale
-        // 这里使用下一帧的目的是将每个分组的起始音频帧应该覆盖或包含GOP的开始时间，
-        // MSE在remove buffer时会将gop结束时间点的那个音频帧删掉，这个策略就是为了
-        // 防止之后再添加新的Coded Frame Group时由于缺少了一帧音频容易产生Buffer gap
-        nextEndTime = (nextFrame ? time + nextFrame.duration : 0) / timescale
-        if (
-          isFinalFrame ||
-          (
-            videoSegments[segments.length]
-              ? nextEndTime > videoSegments[segments.length].endTime /* 有视频帧，使用GOP时间戳进行分割 */
-              : nextEndTime - segFrames[0].pts / timescale >= duration /* 无视频帧（包含音频帧大于视频时长的剩余音频帧分组的场景），使用配置的切片时间或最后一个GOP时长进行分割 */
-          )
-        ) {
-          if (!memoryOpt) {
-            gopMinPtsArr.push(segFrames[0].pts)
-            gopMaxPtsFrameIdxArr.push(segFrames[segFrames.length - 1].index)
-          }
-          pushSegment(curEndTime, segments.length, segments.length)
-          duration = segmentDurations[segments.length] || segDuration
-        }
+    // 当存在视频轨且正在构建最后一个与视频对齐的音频分片时，若剩余音频总时长不超过阈值（上限 1s），
+    // 直接并入当前末段，避免因常规编码尾差（通常几十至几百毫秒）拆出孤立的无视频音频尾段；
+    // 超过阈值（如数秒纯音频尾巴）仍保持独立分段，避免拉大单段跨度或导致上层 timeRange 失真。
+    const lastAudioFrame = frames[l - 1]
+    const audioEndTime = (lastAudioFrame.pts + lastAudioFrame.duration) / timescale
+    const maxAudioTailMergeDuration = segDuration > 0 ? Math.min(segDuration, 1) : 1
+    const shouldMergeAudioTail = (curFrame: SegmentFrame) => {
+      if (
+        !enableSeekEndFix ||
+        !videoSegments?.length ||
+        segments.length !== videoSegments.length - 1
+      ) {
+        return false
       }
-    } else {
-      for (let i = 0, nextEndTime; i < l; i++) {
-        const curFrame = frames[i]
-        const nextFrame = frames[i + 1]
-        const isFinalFrame = i === l - 1
-        segFrames.push(curFrame)
-        time += curFrame.duration
-        const curEndTime = nextEndTime || time / timescale
-        nextEndTime = (nextFrame ? time + nextFrame.duration : 0) / timescale
-        if (
-          isFinalFrame ||
-          // 这里使用下一帧的目的是将每个分组的起始音频帧应该覆盖或包含GOP的开始时间，
-          // MSE在remove buffer时会将gop结束时间点的那个音频帧删掉，这个策略就是为了
-          // 防止之后再添加新的Coded Frame Group时由于缺少了一帧音频容易产生Buffer gap
-          nextEndTime + adjust >= duration
-        ) {
-          if (audioGroupingStrategy === 2) {
-            adjust += time / timescale - duration
-          } else {
-            adjust += nextEndTime - duration
-          }
-          if (!memoryOpt) {
-            gopMinPtsArr.push(segFrames[0].pts)
-            gopMaxPtsFrameIdxArr.push(segFrames[segFrames.length - 1].index)
-          }
-          pushSegment(curEndTime, segments.length, segments.length)
-          duration = segmentDurations[segments.length] || segDuration
+      const remainingDuration =
+        audioEndTime - (curFrame.pts + curFrame.duration) / timescale
+      return remainingDuration <= maxAudioTailMergeDuration
+    }
+
+    for (let i = 0, nextEndTime = 0; i < l; i++) {
+      const curFrame = frames[i]
+      const nextFrame = frames[i + 1]
+      const isFinalFrame = i === l - 1
+      segFrames.push(curFrame)
+      time += curFrame.duration
+      const curEndTime = nextEndTime || time / timescale
+      // 这里使用下一帧的目的是将每个分组的起始音频帧应该覆盖或包含GOP的开始时间，
+      // MSE在remove buffer时会将gop结束时间点的那个音频帧删掉，这个策略就是为了
+      // 防止之后再添加新的Coded Frame Group时由于缺少了一帧音频容易产生Buffer gap
+      nextEndTime = (nextFrame ? time + nextFrame.duration : 0) / timescale
+      if (
+        isFinalFrame ||
+        (!shouldMergeAudioTail(curFrame) &&
+          (videoSegments[segments.length]
+            ? nextEndTime >
+              videoSegments[segments.length].endTime /* 有视频帧，使用GOP时间戳进行分割 */
+            : nextEndTime - segFrames[0].pts / timescale >=
+              duration)) /* 无视频帧（包含音频帧大于视频时长的剩余音频帧分组的场景），使用配置的切片时间或最后一个GOP时长进行分割 */
+      ) {
+        if (!memoryOpt) {
+          gopMinPtsArr.push(segFrames[0].pts)
+          gopMaxPtsFrameIdxArr.push(segFrames[segFrames.length - 1].index)
         }
+        pushSegment(
+          curEndTime - segFrames[0].pts / timescale,
+          segments.length,
+          segments.length
+        )
+        duration = segmentDurations[segments.length] || segDuration
       }
     }
   }
   return segments
 }
 
-export function getAudioSampleRate (audioSampleEntry) {
+export function getAudioSampleRate(audioSampleEntry: any): number {
   let sampleRate = 0
   if (audioSampleEntry.type === 'mp4a') {
     if (audioSampleEntry.sampleRate > 0) {
@@ -559,12 +651,16 @@ export function getAudioSampleRate (audioSampleEntry) {
   return sampleRate || 0
 }
 
-function getCTTSOffset (cttsEntries, frameIndex, beforeCttsInfo) {
+function getCTTSOffset(
+  cttsEntries: any[] | undefined,
+  frameIndex: number,
+  beforeCttsInfo: CttsCursorInfo
+): void {
   // const ret = {}
   beforeCttsInfo.offset = 0
   const beforeFrameNum = beforeCttsInfo?.beforeFrameNum || 0
   let currentCttsIdx = beforeCttsInfo?.usedCttsIdx || 0
-  if (!cttsEntries || cttsEntries?.length <= 0 || beforeCttsInfo?.usedCttsIdx >= cttsEntries.length) {
+  if (!cttsEntries || cttsEntries?.length <= 0 || currentCttsIdx >= cttsEntries.length) {
     beforeCttsInfo.offset = 0
     beforeCttsInfo.usedCttsIdx = currentCttsIdx
     // curUsedCttsIdx前的count的累计值
@@ -575,7 +671,7 @@ function getCTTSOffset (cttsEntries, frameIndex, beforeCttsInfo) {
     if (frameIndex < beforeFrameNum + count) {
       beforeCttsInfo.offset = curerentCTTS?.offset || 0
     } else {
-      currentCttsIdx ++
+      currentCttsIdx++
       const newCTTS = cttsEntries[currentCttsIdx]
       if (!newCTTS) {
         beforeCttsInfo.offset = 0
@@ -589,7 +685,7 @@ function getCTTSOffset (cttsEntries, frameIndex, beforeCttsInfo) {
   }
 }
 
-export function moovToMeta (moov, isFragmentMP4) {
+export function moovToMeta(moov: any, isFragmentMP4?: boolean): MP4Meta | undefined {
   let videoCodec = ''
   let audioCodec = ''
   let width = 0
@@ -603,13 +699,13 @@ export function moovToMeta (moov, isFragmentMP4) {
     duration = moov.mvhd.duration / moov.mvhd.timescale
   }
 
-  const tracks = moov.trak
+  const tracks: any[] | undefined = moov.trak
 
   if (tracks) {
-    const videoTrack = tracks.find(t => t.mdia?.hdlr?.handlerType === 'vide')
-    const audioTrack = tracks.find(t => t.mdia?.hdlr?.handlerType === 'soun')
-    let e1 = null
-    let defaultKID
+    const videoTrack = tracks.find((t) => t.mdia?.hdlr?.handlerType === 'vide')
+    const audioTrack = tracks.find((t) => t.mdia?.hdlr?.handlerType === 'soun')
+    let e1: any = null
+    let defaultKID: any
     if (videoTrack) {
       e1 = videoTrack.mdia?.minf?.stbl?.stsd.entries[0]
       if (e1) {
@@ -651,16 +747,15 @@ export function moovToMeta (moov, isFragmentMP4) {
   }
 }
 
-export function isNumber (n) {
+export function isNumber(n: unknown): n is number {
   return typeof n === 'number' && !Number.isNaN(n)
 }
 
-
-export function isSegmentsOk (segments) {
+export function isSegmentsOk(segments: any): boolean {
   if (!segments) {
     return false
   }
-  const {audioSegments , videoSegments} = segments
+  const { audioSegments, videoSegments } = segments
   const v = !videoSegments || videoSegments.length === 0
   const a = !audioSegments || audioSegments.length === 0
   if (v && a) {
