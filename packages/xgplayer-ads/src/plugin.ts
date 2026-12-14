@@ -1,57 +1,58 @@
 import { Plugin, Util } from 'xgplayer'
-import { Logger, createPublicPromise } from 'xgplayer-streaming-shared'
+import { createPublicPromise, Logger } from 'xgplayer-streaming-shared'
 import * as AdEvents from './events'
-import { ImaAdManager } from './imaAdManager'
+import { ImaAdManager, type ImaConfig } from './imaAdManager'
 import './index.scss'
 import { AdUIManager } from './ui/adUIManager'
 
 const logger = new Logger('AdsPlugin')
 
-/**
- * @typedef { import ('./imaAdManager').ImaConfig } ImaConfig
- */
+export type { ImaConfig }
 
-/**
- * @typedef {{
- *   adType: 'ima',
- *   ima: ImaConfig
- * }} AdsPluginConfig
- */
+export interface AdsPluginConfig {
+  adType?: 'ima' | 'google-ima'
+  ima?: ImaConfig
+  controls?: boolean
+  [key: string]: any
+}
 
 export class AdsPlugin extends Plugin {
-  static get pluginName () {
+  csManager?: ImaAdManager
+  initPromise?: ReturnType<typeof createPublicPromise>
+  uiManager!: AdUIManager
+  declare config: AdsPluginConfig
+
+  static get pluginName(): string {
     return 'ad'
   }
-  get version () {
+
+  get version(): string {
     return __VERSION__
   }
 
-  get paused () {
+  get paused(): boolean {
     return !!(this.csManager?.isLinearAdRunning && this.csManager?.paused)
   }
 
-  get currentTime () {
+  get currentTime(): number {
     return this.csManager?.currentTime || 0
   }
 
-  get duration () {
+  get duration(): number {
     return this.csManager?.duration || 0
   }
 
-  afterCreate () {
+  afterCreate(): void {
     const { config } = this
 
     logger.log(`plugin afterCreate, config: ${JSON.stringify(config || {})}`)
 
-    /**
-     * @type {ImaAdManager | undefined}
-     */
     this.csManager = undefined
 
     this._blockContentPlay()
   }
 
-  beforePlayerInit () {
+  beforePlayerInit(): ReturnType<typeof createPublicPromise> {
     logger.log('plugin beforePlayerInit')
 
     this.initPromise = createPublicPromise()
@@ -72,14 +73,11 @@ export class AdsPlugin extends Plugin {
     return this.initPromise
   }
 
-  render () {
-    return Util.createDom('xg-ad', '', {}, 'xgplayer-ads')
+  render(): HTMLElement {
+    return Util.createDom('xg-ad', '', {}, 'xgplayer-ads') as HTMLElement
   }
 
-  /**
-   * @private
-   */
-  _initClientSideAd () {
+  private _initClientSideAd(): void {
     switch (this.config.adType) {
       case 'ima':
       case 'google-ima':
@@ -90,10 +88,7 @@ export class AdsPlugin extends Plugin {
     }
   }
 
-  /**
-   * @private
-   */
-  async _initImaAd () {
+  private async _initImaAd(): Promise<ImaAdManager> {
     this.csManager = new ImaAdManager({
       plugin: this,
       config: this.config.ima,
@@ -106,11 +101,14 @@ export class AdsPlugin extends Plugin {
     this.csManager.on(AdEvents.IMA_SDK_LOAD_ERROR, () => {
       this.uiManager.hideAdContainer()
     })
-    this.csManager.once(AdEvents.IMA_AD_LOADED, ({isPreroll}) => {
-      if (!isPreroll) {
-        this.uiManager.hideAdContainer()
+    this.csManager.once(
+      AdEvents.IMA_AD_LOADED,
+      ({ isPreroll }: { isPreroll?: boolean }) => {
+        if (!isPreroll) {
+          this.uiManager.hideAdContainer()
+        }
       }
-    })
+    )
     this.csManager.once(AdEvents.IMA_READY_TO_PLAY, () => {
       this.initPromise?.resolve()
     })
@@ -125,48 +123,41 @@ export class AdsPlugin extends Plugin {
     return this.csManager
   }
 
-  requestAds () {
+  requestAds(): void {
     this.csManager?.requestAds()
   }
 
-  playAds () {
+  playAds(): void {
     this.csManager?.playAds()
   }
 
-  /**
-   * @public
-   */
-  pause () {
+  pause(): void {
     this.csManager?.pause()
   }
 
-  /**
-   * @public
-   */
-  play () {
+  play(): void {
     this.csManager?.play()
   }
 
-  destroy () {
+  destroy(): void {
     this.offAll()
 
     this.csManager?.destroy()
     this.uiManager?.destroy()
   }
 
-  reset () {
+  reset(): void {
     this.csManager?.reset()
   }
 
-  updateConfig (config) {
+  updateConfig(config: Partial<ImaConfig>): void {
     this.csManager?.updateConfig(config)
   }
 
   /**
    * Makes sure content video state is paused during linear ad or before preroll.
-   * @private
    */
-  _blockContentPlay () {
+  private _blockContentPlay(): void {
     const { player } = this
 
     player.on('play', () => {

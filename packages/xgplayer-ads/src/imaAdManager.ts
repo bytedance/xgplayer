@@ -1,45 +1,61 @@
-/* global google */
+/// <reference types="google_interactive_media_ads_types" />
 import canAutoplay from 'can-autoplay'
 import { Events, Sniffer, Util } from 'xgplayer'
 import { Logger } from 'xgplayer-streaming-shared'
-import { BaseAdManager } from './baseAdManager'
+import { BaseAdManager, type BaseAdManagerOptions } from './baseAdManager'
 import * as ADEvents from './events'
 
 const logger = new Logger('AdsPluginImaAdManager')
 
-/**
- * @typedef {{
- *   debug?: boolean,
- *   loadSdkTimeout?: number,
- *   locale?: string,
- *   adTagUrl?: string,
- *   adsResponse?: string,
- *   adsRequest?: google.ima.AdsRequest,
- * }} ImaConfig
- */
+export interface ImaConfig {
+  debug?: boolean
+  loadSdkTimeout?: number
+  locale?: string
+  adTagUrl?: string
+  adsResponse?: string
+  adsRequest?: Partial<google.ima.AdsRequest> & Record<string, any>
+}
 
-/**
- * @typedef { import ('xgplayer').default } Player
- */
+export interface ImaAdManagerOptions extends BaseAdManagerOptions<ImaConfig> {
+  displayContainer?: HTMLElement
+}
 
-/**
- * @typedef {{
- *   player?: Player,
- *   config?: ImaConfig,
- *   displayContainer?: HTMLElement,
- * }} ImaAdManagerOptions
- */
+interface ImaAdPodInfo {
+  podIndex?: number
+  adPosition: number
+  totalAds: number
+}
+
+interface ImaAdData {
+  adPodInfo?: ImaAdPodInfo
+  currentTime?: number
+  duration?: number
+}
+
+type AdWithLegacyData = google.ima.Ad & {
+  data?: ImaAdData
+}
+
+type ImaWithLegacyViewMode = typeof google.ima & {
+  ViewMode?: {
+    FULLSCREEN: string
+    NORMAL: string
+  }
+}
 
 const CLASS_NAME = 'xgplayer-ads-playing'
 
-/**
- * @extends {BaseAdManager<ImaConfig, ImaAdManagerOptions>}
- */
-export class ImaAdManager extends BaseAdManager {
-  /**
-   * @param {ImaAdManagerOptions} options
-   */
-  constructor(options = {}) {
+export class ImaAdManager extends BaseAdManager<ImaConfig, ImaAdManagerOptions> {
+  displayContainer: google.ima.AdDisplayContainer | null
+  adsLoader: google.ima.AdsLoader | null
+  adsManager: google.ima.AdsManager | null
+  displayContainerInitialized?: boolean
+  autoplayAllowed?: boolean
+  autoplayRequiresMuted?: boolean
+  private _resumeCallback: (() => { canResume?: boolean }) | null
+  protected _mediaPlayed?: boolean
+
+  constructor(options: ImaAdManagerOptions = {}) {
     super(options)
 
     this.displayContainer = null
@@ -48,7 +64,7 @@ export class ImaAdManager extends BaseAdManager {
     this._resumeCallback = null
   }
 
-  async init() {
+  async init(): Promise<void> {
     this.shouldBlockVideoContent = !!(
       this.config.adTagUrl ||
       this.config.adsResponse ||
@@ -60,7 +76,10 @@ export class ImaAdManager extends BaseAdManager {
       await this._loadIMASdk()
       this.emit(ADEvents.IMA_SDK_LOAD_SUCCESS)
     } catch (e) {
-      logger.error('google.ima sdk is not loaded, due to error', e?.message || e)
+      logger.error(
+        'google.ima sdk is not loaded, due to error',
+        (e as Error)?.message || e
+      )
       this.emit(ADEvents.IMA_SDK_LOAD_ERROR)
       this.shouldBlockVideoContent = false
       return
@@ -73,7 +92,7 @@ export class ImaAdManager extends BaseAdManager {
     this._initAdsRequest()
   }
 
-  destroy() {
+  destroy(): void {
     super.destroy()
     this.reset()
     this.displayContainer?.destroy()
@@ -81,14 +100,11 @@ export class ImaAdManager extends BaseAdManager {
     this._destroyLoader()
   }
 
-  set resumeCallback(resumeCallbackFunc) {
+  set resumeCallback(resumeCallbackFunc: (() => { canResume?: boolean }) | null) {
     this._resumeCallback = resumeCallbackFunc
   }
 
-  /**
-   * @private
-   */
-  _initConfig() {
+  private _initConfig(): void {
     const { locale } = this.config
 
     if (locale) {
@@ -96,10 +112,7 @@ export class ImaAdManager extends BaseAdManager {
     }
   }
 
-  /**
-   * @private
-   */
-  _loadIMASdk() {
+  private _loadIMASdk(): Promise<void> {
     return new Promise((resolve, reject) => {
       if (typeof google !== 'undefined' && google.ima) {
         resolve()
@@ -118,16 +131,13 @@ export class ImaAdManager extends BaseAdManager {
       }
       script.onerror = (e) => {
         clearTimeout(scriptLoadTimer)
-        reject(e?.message)
+        reject(typeof e === 'string' ? e : (e as ErrorEvent)?.message)
       }
       document.head.appendChild(script)
     })
   }
 
-  /**
-   * @private
-   */
-  _initMediaEvents() {
+  private _initMediaEvents(): void {
     const { player } = this
 
     player.on(Events.VIDEO_RESIZE, this._onMediaResize)
@@ -137,10 +147,7 @@ export class ImaAdManager extends BaseAdManager {
     player.on(Events.VOLUME_CHANGE, this._onMediaVolumeChange)
   }
 
-  /**
-   * @private
-   */
-  _removeMediaEvents() {
+  private _removeMediaEvents(): void {
     const { player } = this
 
     player.off(Events.VIDEO_RESIZE, this._onMediaResize)
@@ -150,10 +157,7 @@ export class ImaAdManager extends BaseAdManager {
     player.off(Events.VOLUME_CHANGE, this._onMediaVolumeChange)
   }
 
-  /**
-   * @private
-   */
-  _initContainer() {
+  private _initContainer(): void {
     const { displayContainer } = this.options
     if (!displayContainer) {
       return
@@ -161,15 +165,14 @@ export class ImaAdManager extends BaseAdManager {
 
     this.displayContainer = new google.ima.AdDisplayContainer(
       displayContainer,
-      this.mediaElement
+      this.mediaElement as HTMLVideoElement
     )
   }
 
   /**
    * Initializes the ads loader.
-   * @private
    */
-  _initLoader() {
+  private _initLoader(): void {
     if (!this.displayContainer) {
       return
     }
@@ -193,9 +196,8 @@ export class ImaAdManager extends BaseAdManager {
 
   /**
    * Destroy the ads loader.
-   * @private
    */
-  _destroyLoader() {
+  private _destroyLoader(): void {
     const { adsLoader } = this
 
     if (!adsLoader) {
@@ -214,10 +216,7 @@ export class ImaAdManager extends BaseAdManager {
     )
   }
 
-  /**
-   * @private
-   */
-  async _initAdsRequest() {
+  private async _initAdsRequest(): Promise<void> {
     const { adsRequest, adsResponse, adTagUrl } = this.config
     if (adsRequest || adsResponse || adTagUrl) {
       await this._checkAutoplaySupport()
@@ -247,9 +246,8 @@ export class ImaAdManager extends BaseAdManager {
 
   /**
    * End event listener to tell the SDK can play any post-roll ads.
-   * @private
    */
-  _onMediaEnded = () => {
+  private _onMediaEnded = (): void => {
     // An ad might have been playing in the content element, in which case the
     // content has not actually ended.
     if (this.isLinearAdRunning) {
@@ -261,43 +259,30 @@ export class ImaAdManager extends BaseAdManager {
 
   /**
    * End event listener to tell the SDK can play any post-roll ads.
-   * @private
    */
-  _onMediaResize = () => {
+  private _onMediaResize = (): void => {
     const { player } = this
-    const viewMode = this.isFullScreen()
-      ? google.ima.ViewMode.FULLSCREEN
-      : google.ima.ViewMode.NORMAL
+    const viewModeEnum = (google.ima as ImaWithLegacyViewMode).ViewMode
+    const viewMode = this.isFullScreen() ? viewModeEnum?.FULLSCREEN : viewModeEnum?.NORMAL
     this.adsManager?.resize(player.sizeInfo.width, player.sizeInfo.height, viewMode)
   }
 
-  /**
-   * @private
-   */
-  _onMediaPlay = () => {
+  private _onMediaPlay = (): void => {
     this._mediaPlayed = true
   }
 
-  /**
-   * @private
-   */
-  _onMediaPause = () => {
+  private _onMediaPause = (): void => {
     this._mediaPlayed = false
   }
 
-  /**
-   * @private
-   */
-  _onMediaVolumeChange = () => {
+  private _onMediaVolumeChange = (): void => {
     this.adsManager?.setVolume(this.player.muted ? 0 : this.player.volume)
   }
 
   /**
    * Handles the ad manager loading and sets ad event listeners.
-   * @param {!google.ima.AdsManagerLoadedEvent} ev
-   * @private
    */
-  _onAdsManagerLoaded = (ev) => {
+  private _onAdsManagerLoaded = (ev: google.ima.AdsManagerLoadedEvent): void => {
     // Get the ads manager.
     const adsRenderingSettings = new google.ima.AdsRenderingSettings()
     adsRenderingSettings.restoreCustomPlaybackStateOnAdBreakComplete = true
@@ -319,7 +304,7 @@ export class ImaAdManager extends BaseAdManager {
     this.player.emit(ADEvents.IMA_AD_MANAGER_READY, { adsManager })
   }
 
-  playAds() {
+  playAds(): void {
     try {
       this._onMediaVolumeChange()
 
@@ -331,9 +316,10 @@ export class ImaAdManager extends BaseAdManager {
       }
 
       const { player } = this
+      const viewModeEnum = (google.ima as ImaWithLegacyViewMode).ViewMode
       const viewMode = this.isFullScreen()
-        ? google.ima.ViewMode.FULLSCREEN
-        : google.ima.ViewMode.NORMAL
+        ? viewModeEnum?.FULLSCREEN
+        : viewModeEnum?.NORMAL
 
       // Initialize the ads manager. Ad rules playlist will start at this time.
       this.adsManager?.init(player.sizeInfo.width, player.sizeInfo.height, viewMode)
@@ -346,27 +332,20 @@ export class ImaAdManager extends BaseAdManager {
 
   /**
    * Handles ad errors.
-   * @param {!google.ima.AdErrorEvent} ev
-   * @private
    */
-  _onAdsManagerAdError = (ev) => {
+  private _onAdsManagerAdError = (ev: google.ima.AdErrorEvent): void => {
     this._handleAdError(ev.getError())
     this._resumeContent()
   }
 
   /**
    * Handles ad errors.
-   * @param {!google.ima.AdErrorEvent} ev
-   * @private
    */
-  _onAdsLoaderAdError = (ev) => {
+  private _onAdsLoaderAdError = (ev: google.ima.AdErrorEvent): void => {
     this._handleAdError(ev.getError())
   }
 
-  /**
-   * @private
-   */
-  _handleAdError = (error) => {
+  private _handleAdError = (error: unknown): void => {
     logger.log('AdError', error)
     this.shouldBlockVideoContent = false
     this.isLinearAdRunning = false
@@ -377,9 +356,8 @@ export class ImaAdManager extends BaseAdManager {
 
   /**
    * Handles the ad manager loading and sets ad event listeners.
-   * @private
    */
-  _initAdsManagerEventListeners() {
+  private _initAdsManagerEventListeners(): void {
     const adsManager = this.adsManager
     if (!adsManager) {
       return
@@ -392,7 +370,7 @@ export class ImaAdManager extends BaseAdManager {
     )
 
     // https://developers.google.com/interactive-media-ads/docs/sdks/html5/client-side/reference/js/google.ima.AdEvent
-    const adEvents = [
+    const adEvents: Array<keyof typeof google.ima.AdEvent.Type> = [
       'LOADED',
       'STARTED',
       'RESUMED',
@@ -423,13 +401,12 @@ export class ImaAdManager extends BaseAdManager {
     })
   }
 
-  /**
-   * @private
-   */
-  _resumeContent() {
+  private _resumeContent(): void {
     this.isLinearAdRunning = false
     this.shouldBlockVideoContent = false
-    Util.removeClass(this.player.root, CLASS_NAME)
+    if (this.player.root) {
+      Util.removeClass(this.player.root, CLASS_NAME)
+    }
     if (!this._isMediaEnded) {
       this.player?.play()
     }
@@ -437,15 +414,15 @@ export class ImaAdManager extends BaseAdManager {
 
   /**
    * Handles actions taken in response to ad events.
-   * @param {!google.ima.AdEvent} ev
-   * @private
    */
-  onAdEvent = (ev) => {
+  private onAdEvent = (ev: google.ima.AdEvent): void => {
     const { player } = this
     // Retrieve the ad from the event. Some events (for example,
     // ALL_ADS_COMPLETED) don't have ad object associated.
     const ad = ev?.getAd()
-    const adData = ev?.getAdData() || ad?.data
+    const adData = (ev?.getAdData() || (ad as AdWithLegacyData | null)?.data) as
+      | ImaAdData
+      | undefined
     let printJsonLog = false
 
     switch (ev?.type) {
@@ -502,7 +479,9 @@ export class ImaAdManager extends BaseAdManager {
       case google.ima.AdEvent.Type.CONTENT_PAUSE_REQUESTED: {
         this.isLinearAdRunning = true
         this.shouldBlockVideoContent = true
-        Util.addClass(this.player.root, CLASS_NAME)
+        if (this.player.root) {
+          Util.addClass(this.player.root, CLASS_NAME)
+        }
         player?.pause()
         this.emit(ADEvents.IMA_CONTENT_PAUSE_REQUESTED, {
           ad
@@ -521,12 +500,6 @@ export class ImaAdManager extends BaseAdManager {
           this.plugin.emit(ADEvents.AD_PLAY, {
             ad
           })
-
-          // // For a linear ad, a timer can be started to poll for
-          // // the remaining time.
-          // intervalTimer = setInterval(function () {
-          //   // Example: const remainingTime = adsManager.getRemainingTime();
-          // }, 300) // every 300ms
         }
         break
       }
@@ -558,7 +531,7 @@ export class ImaAdManager extends BaseAdManager {
       // Fires when the ad's current time value changes.
       // Calling getAdData() on this event will return an AdProgressData object.
       case google.ima.AdEvent.Type.AD_PROGRESS: {
-        const { currentTime, duration } = ev.getAdData()
+        const { currentTime = 0, duration = 0 } = (ev.getAdData() || {}) as ImaAdData
         // Sync AdProgressData into AdManager Context.
         Object.assign(this.context, {
           currentTime,
@@ -611,18 +584,20 @@ export class ImaAdManager extends BaseAdManager {
     )
   }
 
-  reset() {
+  reset(): void {
     this.isLinearAdRunning = false
     this.adsManager?.destroy()
     this.adsManager = null
     this.adsLoader?.contentComplete()
-    Util.removeClass(this.player.root, CLASS_NAME)
+    if (this.player.root) {
+      Util.removeClass(this.player.root, CLASS_NAME)
+    }
   }
 
   /**
    * Creates the AdsRequest and request ads through the AdsLoader.
    */
-  requestAds() {
+  requestAds(): void {
     const { adsRequest: providedAdsRequest, adsResponse, adTagUrl } = this.config
     const { player } = this
 
@@ -632,8 +607,8 @@ export class ImaAdManager extends BaseAdManager {
     adsRequest.linearAdSlotHeight = player.sizeInfo.height
     adsRequest.nonLinearAdSlotWidth = player.sizeInfo.width
     adsRequest.nonLinearAdSlotHeight = player.sizeInfo.height
-    adsRequest.setAdWillAutoPlay(this.autoplayAllowed)
-    adsRequest.setAdWillPlayMuted(this.autoplayRequiresMuted)
+    adsRequest.setAdWillAutoPlay(!!this.autoplayAllowed)
+    adsRequest.setAdWillPlayMuted(!!this.autoplayRequiresMuted)
 
     if (adTagUrl) {
       adsRequest.adTagUrl = adTagUrl
@@ -641,7 +616,9 @@ export class ImaAdManager extends BaseAdManager {
       adsRequest.adsResponse = adsResponse
     } else if (providedAdsRequest && typeof providedAdsRequest === 'object') {
       Object.keys(providedAdsRequest).forEach((key) => {
-        adsRequest[key] = providedAdsRequest[key]
+        ;(adsRequest as unknown as Record<string, unknown>)[key] = (
+          providedAdsRequest as Record<string, unknown>
+        )[key]
       })
     }
 
@@ -650,44 +627,38 @@ export class ImaAdManager extends BaseAdManager {
     this.adsLoader?.requestAds(adsRequest)
   }
 
-  /**
-   * @public
-   */
-  pause() {
-    return this.adsManager?.pause()
+  pause(): void {
+    this.adsManager?.pause()
+  }
+
+  play(): void {
+    this.adsManager?.resume()
   }
 
   /**
-   * @public
-   */
-  play() {
-    return this.adsManager?.resume()
-  }
-
-  /**
-   * @public
-   * @description Skips the current ad when AdsManager.getAdSkippableState() is true.
+   * Skips the current ad when AdsManager.getAdSkippableState() is true.
    * When called under other circumstances, skip has no effect.
    * After the skip is completed the AdsManager fires an AdEvent.SKIPPED event.
    * AdsManager.skip() only skips ads if IMA does not render the 'Skip ad' button.
    */
-  skip() {
-    return this.adsManager?.skip()
+  skip(): void {
+    this.adsManager?.skip()
   }
 
-  updateConfig(config) {
+  updateConfig(config: Partial<ImaConfig> = {}): void {
     super.updateConfig(config)
     this._initConfig()
   }
 
-  /**
-   * @private
-   */
-  async _checkAutoplaySupport() {
+  private async _checkAutoplaySupport(): Promise<void> {
     const autoplay = this.player.config.autoplay
     // Safari 自动启播时间比较久，可能超过500ms+，因此考虑可能的其他浏览器低端机，将兜底timeout默认值`250ms`调高
     const timeout = 800
-    const isKnownAutoplayPlatform = Sniffer.os.isTizen || Sniffer.os.isWebOS
+    const os = Sniffer.os as typeof Sniffer.os & {
+      isTizen?: boolean
+      isWebOS?: boolean
+    }
+    const isKnownAutoplayPlatform = os.isTizen || os.isWebOS
 
     const [autoplayAllowed, autoplayMutedAllowed] = await Promise.all([
       autoplay
