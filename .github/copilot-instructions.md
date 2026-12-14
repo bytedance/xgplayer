@@ -17,7 +17,7 @@
 - Test:
   - `yarn test`
   - `yarn test:coverage`
-  - Note: Jest coverage/test matching is focused on `xgplayer-flv`, `xgplayer-hls`, and `xgplayer-transmuxer` in `jest.config.js`.
+  - Note: Jest discovers TypeScript tests across `packages/*/__tests__/**/*.(spec|test).(ts|tsx)` in `jest.config.js`, and tests are strict-checked via `yarn typecheck` (`tsconfig.test.json`).
 - Lint/format:
   - `yarn lint`
   - `yarn format`

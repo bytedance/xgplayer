@@ -149,19 +149,7 @@ module.exports = {
   // testLocationInResults: false,
 
   // The glob patterns Jest uses to detect test files
-  testMatch: [
-    '**/packages/xgplayer/__tests__/**/*.(spec|test).js',
-    '**/packages/xgplayer-dash/__tests__/**/*.(spec|test).js',
-    '**/packages/xgplayer-flv/__tests__/**/*.(spec|test).js',
-    '**/packages/xgplayer-hls/__tests__/**/*.(spec|test).js',
-    '**/packages/xgplayer-mp4-loader/__tests__/**/*.(spec|test).js',
-    '**/packages/xgplayer-mp3/__tests__/**/*.(spec|test).(js|ts)',
-    '**/packages/xgplayer-mp4/__tests__/**/*.(spec|test).(js|ts)',
-    '**/packages/xgplayer-streaming-shared/__tests__/**/*.(spec|test).js',
-    '**/packages/xgplayer-subtitles/__tests__/**/*.(spec|test).js',
-    '**/packages/xgplayer-transmuxer/__tests__/**/*.(spec|test).js',
-    '**/packages/xgplayer-cast/__tests__/**/*.(spec|test).js'
-  ],
+  testMatch: ['**/packages/*/__tests__/**/*.(spec|test).(ts|tsx)'],
 
   // An array of regexp pattern strings that are matched against all test paths, matched tests are skipped
   // testPathIgnorePatterns: [
