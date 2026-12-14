@@ -1,4 +1,5 @@
 import SubTitleParser from '../src/parser'
+import Subtitle from '../src/index'
 import { __loadText, findCIndexByTime, findIndexByTime } from '../src/utils'
 
 const loadText = __loadText as (
@@ -6,6 +7,7 @@ const loadText = __loadText as (
   type?: string
 ) => Promise<{
   format: string
+  styles?: Array<{ key: string; style: string }>
   list: Array<{
     start: number
     end: number
@@ -98,4 +100,81 @@ describe('subtitle timestamp precision', () => {
       })
     }
   )
+})
+
+function vttSource(text = 'Hello', withStyle = false) {
+  return [
+    'WEBVTT',
+    '',
+    ...(withStyle ? ['STYLE', '::cue(.notice) {', '  color: blue;', '}', ''] : []),
+    '00:00:01.500 --> 00:00:01.750',
+    text
+  ].join('\n')
+}
+
+describe('subtitle byte order marks', () => {
+  afterEach(() => {
+    const style = document.getElementById('xg-text-track-style')
+    if (style) {
+      style.remove()
+    }
+  })
+
+  test.each([
+    ['ass', 'LF', '\n'],
+    ['ass', 'CRLF', '\r\n'],
+    ['vtt', 'LF', '\n'],
+    ['vtt', 'CRLF', '\r\n']
+  ])('loads %s text with an optional BOM and %s lines', async (format, _label, ending) => {
+    const source =
+      format === 'ass' ? assSource('0:00:01.50', '0:00:01.75') : vttSource()
+    const content = source.split('\n').join(ending)
+
+    for (const prefix of ['', '\uFEFF']) {
+      const track = await loadText({ stringContent: prefix + content })
+
+      expect(track.format).toBe(format)
+      expect(track.list[0].list[0]).toMatchObject({
+        start: 1.5,
+        end: 1.75,
+        text: ['Hello']
+      })
+      expect(SubTitleParser.checkFormat(prefix + content)).toBe(format)
+      expect(SubTitleParser.isASS(prefix + content)).toBe(format === 'ass')
+      expect(SubTitleParser.isVTT(prefix + content)).toBe(format === 'vtt')
+    }
+  })
+
+  test.each(['', '\uFEFF'])('applies WebVTT styles with prefix %p', async (prefix) => {
+    const track = await loadText({
+      stringContent: prefix + vttSource('<c.notice>Hello</c>', true)
+    })
+    const subtitle = new Subtitle({})
+
+    subtitle.addStyles(track)
+
+    const style = document.getElementById('xg-text-track-style')
+    expect(style).not.toBeNull()
+    if (style === null) {
+      throw new Error('Expected the loaded WebVTT stylesheet')
+    }
+    expect(style.textContent).toContain('.xg-text-track .notice')
+    expect(style.textContent).toContain('color: blue;')
+    expect(track.format).toBe('vtt')
+  })
+
+  test('keeps a BOM inside cue text', async () => {
+    const track = await loadText({ stringContent: vttSource('before\uFEFFafter') })
+
+    expect(track.list[0].list[0].text).toEqual(['before\uFEFFafter'])
+    expect(track.format).toBe('vtt')
+  })
+
+  test('keeps empty and unsupported headers unsupported', () => {
+    for (const content of ['', '\uFEFF', ' WEBVTT', 'prefix\uFEFFWEBVTT']) {
+      expect(SubTitleParser.checkFormat(content)).toBe('')
+      expect(SubTitleParser.isVTT(content)).toBe(false)
+      expect(SubTitleParser.isASS(content)).toBe(false)
+    }
+  })
 })
