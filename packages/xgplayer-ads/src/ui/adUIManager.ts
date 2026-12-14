@@ -1,24 +1,63 @@
-import { CssFullscreenIcon, FullscreenIcon, PlayIcon, Progress, STATE_CLASS, TimeIcon, Util, VolumeIcon } from 'xgplayer'
+import Player, {
+  CssFullscreenIcon,
+  FullscreenIcon,
+  PlayIcon,
+  type Plugin,
+  Progress,
+  STATE_CLASS,
+  TimeIcon,
+  Util,
+  VolumeIcon
+} from 'xgplayer'
 import * as AdEvents from '../events'
+import type { AdsPlugin, AdsPluginConfig } from '../plugin'
 import { AD_STATE_CLASS } from './adStateClass'
 import { AdPlayIcon } from './plugins/adPlay'
 import { AdProgress } from './plugins/adProgress'
 import { AdTimeIcon } from './plugins/adTime'
 
+export interface AdUIManagerOptions {
+  player: Player
+  plugin: AdsPlugin
+}
+
+interface ControlsPos {
+  parentNode: HTMLElement | null
+  previousSibling: ChildNode | null
+  nextSibling: ChildNode | null
+}
+
+interface PluginConstructor {
+  pluginName: string
+  new (...args: any[]): any
+}
+
+type AdPluginWithStub = Plugin & {
+  __adStub__?: HTMLElement | null
+}
+
 export class AdUIManager {
+  player: Player
+  config: AdsPluginConfig | Record<string, any>
+  adPlugin: AdsPlugin
+  adUIPlugins: Array<[Plugin, Plugin | null]>
+  fragment: DocumentFragment
   /**
-   * @param {Object} options
-   * @param {import('xgplayer').default} options.player
-   * @param {import('../plugin').AdsPlugin} options.plugin
+   * 存储 controls 位置信息
    */
-  constructor (config, options) {
+  controlsPos: ControlsPos | null
+  /**
+   * 装饰的广告UI插件列表, 如果没有被装饰的对象也依然允许展示
+   */
+  decoratedAdPluginList: Array<[PluginConstructor, PluginConstructor | null]>
+
+  constructor(
+    config: AdsPluginConfig | Record<string, any>,
+    options: AdUIManagerOptions
+  ) {
     const { player, plugin } = options
     this.player = player
     this.config = config
-
-    /**
-     * @type {import('../plugin').AdsPlugin}
-     */
     this.adPlugin = plugin
     this.adUIPlugins = []
 
@@ -26,20 +65,7 @@ export class AdUIManager {
     // 如果只是简单的css隐藏，会导致播放器的插件顺序发生变化，
     // 样式会有问题，比如容器中的第一个子节点样式无法同时应用于装饰插件和普通插件
     this.fragment = document.createDocumentFragment()
-
-    /**
-     * @description 存储 controls 位置信息
-     * @type {{
-     *  parentNode: HTMLElement,
-    *   previousSibling: HTMLElement,
-    *   nextSibling: HTMLElement,
-    *   } | null}
-     */
     this.controlsPos = null
-
-    /**
-     * @description 装饰的广告UI插件列表, 如果没有被装饰的对象也依然允许展示
-     */
     this.decoratedAdPluginList = [
       [PlayIcon, AdPlayIcon],
       [TimeIcon, AdTimeIcon],
@@ -53,21 +79,25 @@ export class AdUIManager {
     this.initEvents()
   }
 
-  init () {
+  init(): void {
     const { player, adUIPlugins, fragment, decoratedAdPluginList } = this
 
     decoratedAdPluginList.forEach(([targetClass, decoratorClass]) => {
-      const targetPlugin = player.getPlugin(targetClass.pluginName)
+      const targetPlugin = player.getPlugin(targetClass.pluginName) as Plugin | null
       if (targetPlugin) {
-        let newDecoratorPlugin = null
+        let newDecoratorPlugin: Plugin | null = null
         if (decoratorClass && !player.getPlugin(decoratorClass.pluginName)) {
           player.registerPlugin(decoratorClass)
-          newDecoratorPlugin = player.getPlugin(decoratorClass.pluginName)
-          fragment.appendChild(newDecoratorPlugin.root)
-          if (newDecoratorPlugin.extraEls?.length) {
-            newDecoratorPlugin.extraEls.forEach(el => {
-              fragment.appendChild(el)
-            })
+          newDecoratorPlugin = player.getPlugin(
+            decoratorClass.pluginName
+          ) as Plugin | null
+          if (newDecoratorPlugin?.root) {
+            fragment.appendChild(newDecoratorPlugin.root)
+            if (newDecoratorPlugin.extraEls?.length) {
+              newDecoratorPlugin.extraEls.forEach((el) => {
+                fragment.appendChild(el)
+              })
+            }
           }
         }
 
@@ -79,15 +109,15 @@ export class AdUIManager {
     })
   }
 
-  destroy () {
-    this.fragment = null
+  destroy(): void {
+    this.fragment = null as unknown as DocumentFragment
     this.adUIPlugins = []
     this.decoratedAdPluginList = []
-    this.adPlugin = null
-    this.player = null
+    this.adPlugin = null as unknown as AdsPlugin
+    this.player = null as unknown as Player
   }
 
-  initEvents () {
+  initEvents(): void {
     const { adPlugin, player } = this
 
     adPlugin.on(AdEvents.AD_PLAY, () => {
@@ -101,7 +131,7 @@ export class AdUIManager {
     adPlugin.on(AdEvents.AD_START, () => {
       this.showAdContainer()
     })
-    adPlugin.on(AdEvents.AD_COMPLETE, ({ hasNextInPod }) => {
+    adPlugin.on(AdEvents.AD_COMPLETE, ({ hasNextInPod }: { hasNextInPod?: boolean }) => {
       if (!hasNextInPod) {
         this.hideAdContainer()
       }
@@ -114,23 +144,23 @@ export class AdUIManager {
     })
   }
 
-  showAdContainer () {
+  showAdContainer(): void {
     const { player } = this
 
-    if (!Util.hasClass(player.root, AD_STATE_CLASS.START)) {
+    if (player.root && !Util.hasClass(player.root, AD_STATE_CLASS.START)) {
       Util.addClass(player.root, AD_STATE_CLASS.START)
     }
   }
 
-  hideAdContainer () {
+  hideAdContainer(): void {
     const { player } = this
 
-    if (Util.hasClass(player.root, AD_STATE_CLASS.START)) {
+    if (player.root && Util.hasClass(player.root, AD_STATE_CLASS.START)) {
       Util.removeClass(player.root, AD_STATE_CLASS.START)
     }
   }
 
-  showAdUI () {
+  showAdUI(): void {
     const { player, config, adUIPlugins, fragment: fragmentContainer } = this
 
     // Allowed Ad UI Plugins
@@ -140,6 +170,9 @@ export class AdUIManager {
       }
       const { root: adRoot, extraEls: adExtraEls } = overrideAdPlugin
       const { root: normalRoot, extraEls: normalExtraEls } = normalPlugin
+      if (!adRoot || !normalRoot) {
+        return
+      }
       if (fragmentContainer.contains(adRoot)) {
         fragmentContainer.removeChild(adRoot)
       }
@@ -152,29 +185,35 @@ export class AdUIManager {
           const normalEl = normalExtraEls?.[index]
           if (normalEl?.parentNode) {
             // show ad extra dom
-            normalEl.parentNode.insertBefore(adEl,normalEl)
+            normalEl.parentNode.insertBefore(adEl, normalEl)
             // hide normal extra dom
             fragmentContainer.appendChild(normalEl)
           }
         })
       }
       // The ad plugin and the target plugin swap positions
-      normalRoot.parentNode.insertBefore(adRoot, normalRoot)
+      normalRoot.parentNode?.insertBefore(adRoot, normalRoot)
       fragmentContainer.appendChild(normalRoot)
     })
 
     // Non-Ad UI Plugins
     const otherPlugins = this._getNonAdPlugin()
-    otherPlugins.filter((plugin) => !!plugin.root).forEach((plugin) => {
-      const { root } = plugin
+    otherPlugins
+      .filter(
+        (plugin): plugin is AdPluginWithStub & { root: HTMLElement } => !!plugin.root
+      )
+      .forEach((plugin) => {
+        const { root } = plugin
 
-      if (!plugin.__adStub__) {
-        plugin.__adStub__ = Util.createDom('xg-ad-stub', '', {})
-      }
+        if (!plugin.__adStub__) {
+          plugin.__adStub__ = Util.createDom('xg-ad-stub', '', {})
+        }
 
-      root.parentNode.insertBefore(plugin.__adStub__, root)
-      fragmentContainer.appendChild(root)
-    })
+        if (plugin.__adStub__) {
+          root.parentNode?.insertBefore(plugin.__adStub__, root)
+        }
+        fragmentContainer.appendChild(root)
+      })
 
     // start插件比较特殊需要单独处理
     const startPlugin = player.getPlugin('start')
@@ -192,7 +231,7 @@ export class AdUIManager {
     player.addClass(AD_STATE_CLASS.UI_SHOW)
   }
 
-  hideAdUI () {
+  hideAdUI(): void {
     const { player, config, adUIPlugins, fragment: fragmentContainer } = this
 
     // Allowed Ad UI Plugins
@@ -202,11 +241,14 @@ export class AdUIManager {
       }
       const { root: adRoot, extraEls: adExtraEl } = overrideAdPlugin
       const { root: normalRoot, extraEls: normalExtraEl } = normalPlugin
+      if (!adRoot || !normalRoot) {
+        return
+      }
       if (fragmentContainer.contains(normalRoot)) {
         fragmentContainer.removeChild(normalRoot)
       }
       if (!fragmentContainer.contains(adRoot)) {
-        adRoot.parentNode.insertBefore(normalRoot, adRoot)
+        adRoot.parentNode?.insertBefore(normalRoot, adRoot)
         fragmentContainer.appendChild(adRoot)
       }
       // handle extra elements except root
@@ -216,7 +258,7 @@ export class AdUIManager {
             fragmentContainer.removeChild(normalEl)
           }
           const adEl = adExtraEl?.[index]
-          if (adEl && adEl.parentNode) {
+          if (adEl?.parentNode) {
             // show normal extra dom
             adEl.parentNode.insertBefore(normalEl, adEl)
             // hide ad extra dom
@@ -228,17 +270,24 @@ export class AdUIManager {
 
     // Non-Ad UI Plugins
     const otherPlugins = this._getNonAdPlugin()
-    otherPlugins.filter((plugin) => !!plugin.root).forEach((plugin) => {
-      const { root } = plugin
+    otherPlugins
+      .filter(
+        (plugin): plugin is AdPluginWithStub & { root: HTMLElement } => !!plugin.root
+      )
+      .forEach((plugin) => {
+        const { root } = plugin
 
-      if (fragmentContainer.contains(root)) {
-        fragmentContainer.removeChild(root)
-      }
+        if (fragmentContainer.contains(root)) {
+          fragmentContainer.removeChild(root)
+        }
 
-      plugin.__adStub__?.parentNode?.insertBefore(root, plugin.__adStub__)
-    })
+        plugin.__adStub__?.parentNode?.insertBefore(root, plugin.__adStub__)
+      })
 
-    if (config.controls === false && fragmentContainer.contains(player.controls?.root)) {
+    if (
+      config.controls === false &&
+      fragmentContainer.contains(player.controls?.root ?? null)
+    ) {
       this.showControls()
     }
 
@@ -262,9 +311,9 @@ export class AdUIManager {
     player.removeClass(AD_STATE_CLASS.UI_SHOW)
   }
 
-  hideControls () {
+  hideControls(): void {
     const { player, config, fragment } = this
-    if (config.controls === false && player.controls) {
+    if (config.controls === false && player.controls?.root) {
       const controlRoot = player.controls.root
       const parentNode = controlRoot.parentElement
       const previousSibling = controlRoot.previousSibling
@@ -275,13 +324,13 @@ export class AdUIManager {
         previousSibling,
         nextSibling
       }
-      fragment.appendChild(player.controls.root)
+      fragment.appendChild(controlRoot)
     }
   }
 
-  showControls () {
+  showControls(): void {
     const { player, config, fragment } = this
-    if (config.controls === false && player.controls) {
+    if (config.controls === false && player.controls?.root) {
       if (!this.controlsPos) {
         return
       }
@@ -308,19 +357,20 @@ export class AdUIManager {
 
   /**
    * 获取非广告UI插件（目前只处理controls内的插件）
-   * @private
    */
-  _getNonAdPlugin () {
+  private _getNonAdPlugin(): AdPluginWithStub[] {
     const { player, decoratedAdPluginList } = this
-    const allowedNames = []
+    const allowedNames: string[] = []
     decoratedAdPluginList.forEach(([targetClass, decoratorClass]) => {
       allowedNames.push(targetClass.pluginName.toLowerCase())
       if (decoratorClass) {
         allowedNames.push(decoratorClass.pluginName.toLowerCase())
       }
     })
-    const controlPlugins = player.controls?.plugins() || []
-    const otherPlugins = controlPlugins.filter((plugin) => allowedNames.indexOf(plugin.pluginName.toLowerCase()) === -1)
+    const controlPlugins = (player.controls?.plugins() || []) as AdPluginWithStub[]
+    const otherPlugins = controlPlugins.filter(
+      (plugin) => allowedNames.indexOf(plugin.pluginName.toLowerCase()) === -1
+    )
 
     return otherPlugins
   }

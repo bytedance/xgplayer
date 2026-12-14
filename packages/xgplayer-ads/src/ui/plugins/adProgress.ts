@@ -1,49 +1,35 @@
 import { Progress } from 'xgplayer'
 import * as AdEvents from '../../events'
+import type { AdsPlugin } from '../../plugin'
 
 export class AdProgress extends Progress {
-  /**
-   * @override
-   */
-  static get pluginName () {
+  static get pluginName(): string {
     return 'adProgress'
   }
 
-  getAdPlugin () {
+  getAdPlugin(): AdsPlugin | null {
     return this.player.getPlugin('ad')
   }
 
-  /**
-   * @override
-   */
-  get duration () {
+  get duration(): number {
     const adPlugin = this.getAdPlugin()
     return adPlugin?.duration || 0
   }
 
-  /**
-   * @override
-   */
-  get offsetDuration () {
+  get offsetDuration(): number {
     return this.duration
   }
 
-  /**
-   * @override
-   */
-  get timeOffset () {
+  get timeOffset(): number {
     return 0
   }
 
-  /**
-   * @override
-   */
-  get currentTime () {
+  get currentTime(): number {
     const adPlugin = this.getAdPlugin()
     return adPlugin?.currentTime || 0
   }
 
-  afterCreate () {
+  afterCreate(): void {
     Object.assign(this.config, {
       isCloseClickSeek: true,
       isDraggingSeek: true,
@@ -52,12 +38,9 @@ export class AdProgress extends Progress {
     super.afterCreate()
   }
 
-  /**
-   * @override
-   */
-  listenEvents () {
+  listenEvents(): void {
     this.on(AdEvents.AD_TIME_UPDATE, () => {
-      this.onTimeupdate()
+      this.onTimeupdate(false)
     })
   }
 }
