@@ -28,13 +28,22 @@
   "unpkgFiles": [
     "dist"
   ],
+  "devDependencies": {
+    "@types/google_interactive_media_ads_types": "^3.697.1"
+  },
   "dependencies": {
     "can-autoplay": "^3.0.2",
     "eventemitter3": "^4.0.7",
     "xgplayer-streaming-shared": "3.0.27"
   },
   "peerDependencies": {
+    "@types/google_interactive_media_ads_types": "*",
     "core-js": ">=3.12.1",
     "xgplayer": "3.0.27"
+  },
+  "peerDependenciesMeta": {
+    "@types/google_interactive_media_ads_types": {
+      "optional": true
+    }
   }
 }

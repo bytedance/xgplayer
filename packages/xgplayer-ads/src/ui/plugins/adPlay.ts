@@ -1,22 +1,17 @@
 import { PlayIcon } from 'xgplayer'
 import * as AdEvents from '../../events'
+import type { AdsPlugin } from '../../plugin'
 
 export class AdPlayIcon extends PlayIcon {
-  /**
-   * @override
-   */
-  static get pluginName () {
+  static get pluginName(): string {
     return 'adPlay'
   }
 
-  getAdPlugin () {
+  getAdPlugin(): AdsPlugin | null {
     return this.player.getPlugin('ad')
   }
 
-  /**
-   * @override
-   */
-  listenEvents () {
+  listenEvents(): void {
     this.on([AdEvents.AD_PAUSE], () => {
       this.animate(true)
     })
@@ -25,19 +20,16 @@ export class AdPlayIcon extends PlayIcon {
     })
   }
 
-  /**
-   * @override
-   */
-  btnClick = (e) => {
+  btnClick = (e: Event): boolean => {
     e.preventDefault()
     e.stopPropagation()
     const adPlugin = this.getAdPlugin()
 
-    if (adPlugin.paused) {
+    if (adPlugin?.paused) {
       adPlugin.play()
       this.animate(false)
     } else {
-      adPlugin.pause()
+      adPlugin?.pause()
       this.animate(true)
     }
     return false

@@ -1,40 +1,29 @@
 import { TimeIcon } from 'xgplayer'
 import * as AdEvents from '../../events'
+import type { AdsPlugin } from '../../plugin'
 
 export class AdTimeIcon extends TimeIcon {
-  /**
-   * @override
-   */
-  static get pluginName () {
+  static get pluginName(): string {
     return 'adTime'
   }
 
-  getAdPlugin () {
+  getAdPlugin(): AdsPlugin | null {
     return this.player.getPlugin('ad')
   }
 
-  /**
-   * @override
-   */
-  get duration () {
+  get duration(): number {
     const adPlugin = this.getAdPlugin()
     return adPlugin?.duration || 0
   }
 
-  /**
-   * @override
-   */
-  get currentTime () {
+  get currentTime(): number {
     const adPlugin = this.getAdPlugin()
     return adPlugin?.currentTime || 0
   }
 
-  /**
-   * @override
-   */
-  listenEvents () {
-    this.on([AdEvents.AD_TIME_UPDATE], (e) => {
-      this.onTimeUpdate()
+  listenEvents(): void {
+    this.on([AdEvents.AD_TIME_UPDATE], () => {
+      this.onTimeUpdate(false)
     })
   }
 }
