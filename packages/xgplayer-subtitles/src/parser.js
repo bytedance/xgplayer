@@ -1,12 +1,12 @@
 import { isSafeInlineTagName, normalizeSafeInlineTagName } from './xss/safeInlineTags'
 
-const VTT_CHECK = /^WEBVTT/i
+const VTT_CHECK = /^\uFEFF?WEBVTT/i
 const SRT_CHECK = /^\d+\r?\n\d{2}:\d{2}:\d{2},\d{3}\s*-->/m
 const VTT_STYLE = /^STYLE+$/
 // eslint-disable-next-line no-useless-escape
 const VTT_CUE = /^\:\:cue/
 const VTT_CUEND = /^}+$/
-const ASS_CHECK = /^\[Script Info\].*/
+const ASS_CHECK = /^\uFEFF?\[Script Info\].*/
 
 // const HTML_REGEX = /<[a-zA-Z]+.*?>([\s\S]*?)<\/[a-zA-Z]*?>/  匹配html标签
 
