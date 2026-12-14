@@ -47,6 +47,7 @@ Verification rules for engineering quality in this repository.
 
 ### Tests
 
+- Write all new package tests in TypeScript (`.spec.ts` / `.test.ts` / `.spec.tsx` / `.test.tsx`); `jest.config.js` and `tsconfig.test.json` enforce TS-only test discovery and strict checking.
 - Prefer focused tests for the touched behavior before broad fixture or manual checks.
 - Verify changes to `scripts/` with temporary regression checks outside the repository and remove them afterward.
 - New executable files need meaningful tests unless type-only, generated, or explicitly unreachable in unit tests.
