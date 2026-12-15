@@ -81,6 +81,9 @@ describe('subtitle timestamp precision', () => {
   test.each([
     ['vtt', '00:00:01.230', '00:00:02.450', 1.23, 2.45],
     ['vtt', '00:00:00.005', '00:00:00.009', 0.005, 0.009],
+    ['vtt', '00:01.230', '00:02.450', 1.23, 2.45],
+    ['vtt', '59:59.750', '01:00:00.250', 3599.75, 3600.25],
+    ['vtt', '00:00:01.230', '00:02.450', 1.23, 2.45],
     ['vtt', '01:02:03.456', '01:02:04.789', 3723.456, 3724.789],
     ['srt', '00:00:01,230', '00:00:02,450', 1.23, 2.45],
     ['srt', '00:00:00,005', '00:00:00,009', 0.005, 0.009]
@@ -93,6 +96,7 @@ describe('subtitle timestamp precision', () => {
       })
 
       expect(track.format).toBe(format)
+      expect(track.list).toHaveLength(1)
       expect(track.list[0].list[0]).toMatchObject({
         start: startSeconds,
         end: endSeconds,
