@@ -13,12 +13,12 @@ import { BasePlugin, Events, Util } from '../../plugin'
  * }} IKeyboardConfig
  */
 
-function preventDefault (e) {
+function preventDefault(e) {
   e.preventDefault()
   e.returnValue = false
 }
 
-function isDisableTag (el) {
+function isDisableTag(el) {
   const tagName = el.tagName
 
   if (tagName === 'INPUT' || tagName === 'TEXTAREA' || el.isContentEditable) {
@@ -29,14 +29,14 @@ function isDisableTag (el) {
 }
 
 class Keyboard extends BasePlugin {
-  static get pluginName () {
+  static get pluginName() {
     return 'keyboard'
   }
 
   /**
    * @type IKeyboardConfig
    */
-  static get defaultConfig () {
+  static get defaultConfig() {
     return {
       seekStep: 10, // Left/right fast forward each operation time
       checkVisible: false, // Whether to check the visibility when the shortcut key takes effect
@@ -50,24 +50,40 @@ class Keyboard extends BasePlugin {
     }
   }
 
-  mergekeyCodeMap () {
+  mergekeyCodeMap() {
     const extendkeyCodeMap = this.config.keyCodeMap
     if (extendkeyCodeMap) {
-      Object.keys(extendkeyCodeMap).map(key => {
+      Object.keys(extendkeyCodeMap).map((key) => {
+        const extendItem = extendkeyCodeMap[key]
         if (!this.keyCodeMap[key]) {
-          this.keyCodeMap[key] = extendkeyCodeMap[key]
+          this.keyCodeMap[key] = extendItem
         } else {
-          ['keyCode', 'action', 'disable', 'pressAction', 'disablePress', 'isBodyTarget'].map(key1 => {
-            extendkeyCodeMap[key][key1] && (this.keyCodeMap[key][key1] = extendkeyCodeMap[key][key1])
+          ;[
+            'keyCode',
+            'action',
+            'disable',
+            'pressAction',
+            'disablePress',
+            'isBodyTarget',
+            'noBodyTarget',
+            'disablePreventDefault',
+            'disableStopPropagation'
+          ].map((key1) => {
+            if (typeof extendItem[key1] === 'boolean' || extendItem[key1]) {
+              this.keyCodeMap[key][key1] = extendItem[key1]
+            }
           })
         }
       })
     }
   }
 
-  afterCreate () {
+  afterCreate() {
     this.config.disable = !this.playerConfig.keyShortcut
-    const seekStep = typeof this.config.seekStep === 'function' ? this.config.seekStep(this.player) : this.config.seekStep
+    const seekStep =
+      typeof this.config.seekStep === 'function'
+        ? this.config.seekStep(this.player)
+        : this.config.seekStep
     if (!(!seekStep || typeof seekStep !== 'number')) {
       this.seekStep = seekStep
     }
@@ -110,7 +126,9 @@ class Keyboard extends BasePlugin {
         keyCode: 27,
         action: 'exitFullscreen',
         disablePress: true,
-        disable: false
+        disable: false,
+        disablePreventDefault: true,
+        disableStopPropagation: true
       }
     }
     this.mergekeyCodeMap()
@@ -125,36 +143,43 @@ class Keyboard extends BasePlugin {
     document.addEventListener('keydown', this.onBodyKeyDown)
   }
 
-  setConfig (newConfig) {
-    Object.keys(newConfig).forEach(key => {
+  setConfig(newConfig) {
+    Object.keys(newConfig).forEach((key) => {
       this.config[key] = newConfig[key]
     })
   }
 
-  checkIsVisible () {
+  checkIsVisible() {
     if (!this.config.checkVisible) {
       return true
     }
     const rec = this.player.root.getBoundingClientRect()
     const { height, top, bottom } = rec
     const h = window.innerHeight
-    if ((top < 0 && top < 0 - height * 0.9) || (bottom > 0 && bottom - h > height * 0.9)) {
+    if (
+      (top < 0 && top < 0 - height * 0.9) ||
+      (bottom > 0 && bottom - h > height * 0.9)
+    ) {
       return false
     }
     return true
   }
 
-  checkCode (code, isBodyTarget) {
+  checkCode(code, isBodyTarget) {
     let flag = false
-    Object.keys(this.keyCodeMap).map(key => {
-      if (this.keyCodeMap[key] && code === this.keyCodeMap[key].keyCode && !this.keyCodeMap[key].disable) {
+    Object.keys(this.keyCodeMap).map((key) => {
+      if (
+        this.keyCodeMap[key] &&
+        code === this.keyCodeMap[key].keyCode &&
+        !this.keyCodeMap[key].disable
+      ) {
         flag = !isBodyTarget || (isBodyTarget && !this.keyCodeMap[key].noBodyTarget)
       }
     })
     return flag
   }
 
-  downVolume (event) {
+  downVolume(event) {
     const { player } = this
     if (player.volume <= 0) {
       return
@@ -174,7 +199,7 @@ class Keyboard extends BasePlugin {
     }
   }
 
-  upVolume (event) {
+  upVolume(event) {
     const { player } = this
     if (player.volume >= 1) {
       return
@@ -194,11 +219,13 @@ class Keyboard extends BasePlugin {
     }
   }
 
-  seek (event) {
-    const { currentTime, offsetCurrentTime, duration, offsetDuration, timeSegments } = this.player
+  seek(event) {
+    const { currentTime, offsetCurrentTime, duration, offsetDuration, timeSegments } =
+      this.player
     let _time = offsetCurrentTime > -1 ? offsetCurrentTime : currentTime
     const _duration = offsetDuration || duration
-    const _step = event.repeat && this.seekStep >= 4 ? parseInt(this.seekStep / 2, 10) : this.seekStep
+    const _step =
+      event.repeat && this.seekStep >= 4 ? parseInt(this.seekStep / 2, 10) : this.seekStep
     if (_time + _step <= _duration) {
       _time = _time + _step
     } else {
@@ -215,7 +242,7 @@ class Keyboard extends BasePlugin {
     this.player.currentTime = _seekTime
   }
 
-  seekBack (event) {
+  seekBack(event) {
     const { currentTime, offsetCurrentTime, timeSegments } = this.player
     const _step = event.repeat ? parseInt(this.seekStep / 2, 10) : this.seekStep
     const _time = offsetCurrentTime > -1 ? offsetCurrentTime : currentTime
@@ -234,7 +261,7 @@ class Keyboard extends BasePlugin {
     this.player.currentTime = _seekTime
   }
 
-  changePlaybackRate (event) {
+  changePlaybackRate(event) {
     const { _keyState, config, player } = this
     if (_keyState.playbackRate === 0) {
       _keyState.playbackRate = player.playbackRate
@@ -242,7 +269,7 @@ class Keyboard extends BasePlugin {
     }
   }
 
-  playPause (event) {
+  playPause(event) {
     const { player } = this
     if (!player) {
       return
@@ -256,10 +283,12 @@ class Keyboard extends BasePlugin {
     }
   }
 
-  exitFullscreen (event) {
+  exitFullscreen(event) {
     const { player } = this
     const { fullscreen, cssfullscreen } = player
     if (fullscreen) {
+      preventDefault(event)
+      event.stopPropagation()
       this.emitUserAction('keyup', 'switch_fullscreen', {
         prop: 'fullscreen',
         from: fullscreen,
@@ -268,6 +297,8 @@ class Keyboard extends BasePlugin {
       player.exitFullscreen()
     }
     if (cssfullscreen) {
+      preventDefault(event)
+      event.stopPropagation()
       this.emitUserAction('keyup', 'switch_css_fullscreen', {
         prop: 'cssfullscreen',
         from: cssfullscreen,
@@ -286,16 +317,28 @@ class Keyboard extends BasePlugin {
     const { _keyState, player } = this
     const { disable, disableBodyTrigger, isIgnoreUserActive } = this.config
     // 以下条件不响应
-    if (disable || disableBodyTrigger || !(player.isUserActive || isIgnoreUserActive) || isDisableTag(e.target) || !this.checkIsVisible() || e.metaKey || e.altKey || e.ctrlKey) {
+    if (
+      disable ||
+      disableBodyTrigger ||
+      !(player.isUserActive || isIgnoreUserActive) ||
+      isDisableTag(e.target) ||
+      !this.checkIsVisible() ||
+      e.metaKey ||
+      e.altKey ||
+      e.ctrlKey
+    ) {
       _keyState.isBodyKeyDown = false
       return
     }
     // 首次进入进行是否生效校验
     if (!event.repeat && !_keyState.isKeyDown) {
-      if ((e.target === document.body || (this.config.isGlobalTrigger && !isDisableTag(e.target))) && this.checkCode(keyCode, true)) {
-        _keyState.isBodyKeyDown = true
+      const isValidTarget =
+        e.target === document.body ||
+        (this.config.isGlobalTrigger && !isDisableTag(e.target))
+      _keyState.isBodyKeyDown = Boolean(isValidTarget && this.checkCode(keyCode, true))
+      if (_keyState.isBodyKeyDown) {
+        document.addEventListener('keyup', this.onBodyKeyUp)
       }
-      document.addEventListener('keyup', this.onBodyKeyUp)
     }
     _keyState.isBodyKeyDown && this.handleKeyDown(e)
   }
@@ -316,13 +359,26 @@ class Keyboard extends BasePlugin {
     const { _keyState } = this
     // 首次按下检查是否满足触发他条件
     if (!e.repeat) {
-      if (this.config.disable || this.config.disableRootTrigger || e.metaKey || e.altKey || e.ctrlKey) {
+      _keyState.isKeyDown = false
+      if (
+        this.config.disable ||
+        this.config.disableRootTrigger ||
+        e.metaKey ||
+        e.altKey ||
+        e.ctrlKey
+      ) {
         return
       }
-      if (e && (e.keyCode === 37 || this.checkCode(e.keyCode)) && (e.target === this.player.root || e.target === this.player.video || e.target === this.player.controls.el)) {
-        _keyState.isKeyDown = true
+      const isValidTarget =
+        e.target === this.player.root ||
+        e.target === this.player.video ||
+        e.target === this.player.controls.el
+      _keyState.isKeyDown = Boolean(
+        e && (e.keyCode === 37 || this.checkCode(e.keyCode)) && isValidTarget
+      )
+      if (_keyState.isKeyDown) {
+        this.player.root.addEventListener('keyup', this.onKeyup)
       }
-      this.player.root.addEventListener('keyup', this.onKeyup)
     }
     // 长按不满足触发条件直接返回
     if (!_keyState.isKeyDown) {
@@ -339,7 +395,7 @@ class Keyboard extends BasePlugin {
     this.handleKeyUp(event)
   }
 
-  handleKeyDown (e) {
+  handleKeyDown(e) {
     const { _keyState } = this
     if (e.repeat) {
       _keyState.isPress = true
@@ -352,26 +408,45 @@ class Keyboard extends BasePlugin {
     this.handleKeyCode(e.keyCode, e, _keyState.isPress)
   }
 
-  handleKeyUp (e) {
+  handleKeyUp(e) {
     const { _keyState } = this
     if (_keyState.playbackRate > 0) {
       this.player.playbackRate = _keyState.playbackRate
       _keyState.playbackRate = 0
     }
     _keyState.isKeyDown = false
+    _keyState.isBodyKeyDown = false
     _keyState.isPress = false
     _keyState.tt = 0
   }
 
-  handleKeyCode (curKeyCode, event, isPress) {
+  handleKeyCode(curKeyCode, event, isPress) {
     const arr = Object.keys(this.keyCodeMap)
     for (let i = 0; i < arr.length; i++) {
-      const { action, keyCode, disable, pressAction, disablePress } = this.keyCodeMap[arr[i]]
+      const keyConfig = this.keyCodeMap[arr[i]]
+      if (!keyConfig) {
+        continue
+      }
+      const {
+        action,
+        keyCode,
+        disable,
+        pressAction,
+        disablePress,
+        disablePreventDefault,
+        disableStopPropagation
+      } = keyConfig
       if (keyCode === curKeyCode) {
         if (!disable && !(isPress && disablePress)) {
-          const _action = !isPress ? action : (pressAction || action)
+          if (!disablePreventDefault) {
+            preventDefault(event)
+          }
+          if (!disableStopPropagation) {
+            event.stopPropagation()
+          }
+          const _action = !isPress ? action : pressAction || action
           if (typeof _action === 'function') {
-            action(event, this.player, isPress)
+            _action(event, this.player, isPress)
           } else if (typeof _action === 'string') {
             if (typeof this[_action] === 'function') {
               this[_action](event, this.player, isPress)
@@ -381,28 +456,26 @@ class Keyboard extends BasePlugin {
             key: arr[i],
             target: event.target,
             isPress: isPress,
-            ...this.keyCodeMap[arr[i]]
+            ...keyConfig
           })
         }
-        preventDefault(event)
-        event.stopPropagation()
         break
       }
     }
   }
 
-  destroy () {
+  destroy() {
     this.player.root.removeEventListener('keydown', this.onKeydown)
     document.removeEventListener('keydown', this.onBodyKeyDown)
     this.player.root.removeEventListener('keyup', this.onKeyup)
     document.removeEventListener('keyup', this.onBodyKeyUp)
   }
 
-  disable () {
+  disable() {
     this.config.disable = true
   }
 
-  enable () {
+  enable() {
     this.config.disable = false
   }
 }
