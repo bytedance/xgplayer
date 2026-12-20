@@ -2,6 +2,7 @@ import { isSafeInlineTagName, normalizeSafeInlineTagName } from './xss/safeInlin
 
 const VTT_CHECK = /^\uFEFF?WEBVTT/i
 const SRT_CHECK = /^\d+\r?\n\d{2}:\d{2}:\d{2},\d{3}\s*-->/m
+const VTT_NOTE = /^NOTE(?:[ \t]|$)/
 const VTT_STYLE = /^STYLE+$/
 // eslint-disable-next-line no-useless-escape
 const VTT_CUE = /^\:\:cue/
@@ -245,8 +246,9 @@ export default class SubTitleParser {
   }
 
   static parseVTT (str) {
+    const isWebVTT = VTT_CHECK.test(str)
     str = str.replace(VTT_CHECK, '')
-    const arr = str.split('\n')
+    const arr = str.split(/\r\n?|\n/)
     const retData = []
     let i = 0
     let groupCount = 0
@@ -259,6 +261,13 @@ export default class SubTitleParser {
     const styles = []
     while (i < arr.length) {
       const str = getByIndex(i, arr).trim()
+      // Only a NOTE at the start of a WebVTT block introduces a comment.
+      if (isWebVTT && isLastSpace && VTT_NOTE.test(arr[i])) {
+        while (i < arr.length && arr[i].trim()) {
+          i++
+        }
+        continue
+      }
       if (!str || (isLastSpace && isNumber(str))) {
         isLastSpace = !str
       } else if (VTT_CUE.test(str) && VTT_STYLE.test(getByIndex(i - 1, arr).trim())) {
