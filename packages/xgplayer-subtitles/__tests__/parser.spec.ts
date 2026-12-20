@@ -112,6 +112,36 @@ function vttSource(text = 'Hello', withStyle = false) {
   ].join('\n')
 }
 
+describe('WebVTT comments', () => {
+  test.each([
+    ['LF', '\n'],
+    ['CRLF', '\r\n'],
+    ['CR', '\r']
+  ])('skips NOTE blocks between and after cues with %s lines', async (_label, ending) => {
+    const stringContent = [
+      'WEBVTT',
+      '',
+      '00:00:01.000 --> 00:00:02.000',
+      'First',
+      '',
+      'NOTE',
+      'Editing notes',
+      'Second line',
+      '',
+      '00:00:03.000 --> 00:00:04.000',
+      'NOTE visible cue text',
+      '',
+      'NOTE Final comments',
+      '',
+      'NOTE\tEnd of file'
+    ].join(ending)
+
+    const track = await loadText({ stringContent })
+
+    expect(track.list[0].list.map(cue => cue.text)).toEqual([['First'], ['NOTE visible cue text']])
+  })
+})
+
 describe('subtitle byte order marks', () => {
   afterEach(() => {
     const style = document.getElementById('xg-text-track-style')
