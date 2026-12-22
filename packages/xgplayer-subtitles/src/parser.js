@@ -268,7 +268,14 @@ export default class SubTitleParser {
         }
         continue
       }
-      if (!str || (isLastSpace && isNumber(str))) {
+      // A WebVTT block can start with a named identifier immediately before its timings.
+      const isCueId =
+        isWebVTT &&
+        isLastSpace &&
+        str &&
+        !str.includes('-->') &&
+        SubTitleParser.checkIsTime(getByIndex(i + 1, arr))
+      if (!str || isCueId || (isLastSpace && isNumber(str))) {
         isLastSpace = !str
       } else if (VTT_CUE.test(str) && VTT_STYLE.test(getByIndex(i - 1, arr).trim())) {
         isCueStart = true
