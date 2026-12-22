@@ -54,6 +54,8 @@ seconds for synchronization.
 
 WebVTT and ASS text can begin with an optional U+FEFF byte order mark (BOM).
 This also applies to subtitle text provided through `stringContent`.
+WebVTT cue identifiers on the line before a cue's timestamps are omitted
+from the displayed text.
 WebVTT `NOTE` blocks are ignored. A line beginning with `NOTE` inside a timed
 cue remains visible.
 
