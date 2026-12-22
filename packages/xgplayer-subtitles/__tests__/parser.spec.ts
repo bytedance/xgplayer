@@ -116,6 +116,30 @@ function vttSource(text = 'Hello', withStyle = false) {
   ].join('\n')
 }
 
+describe('WebVTT cue identifiers', () => {
+  test.each(['\n', '\r\n', '\r'])('keeps named identifiers out of the preceding cue with %j', async ending => {
+    const stringContent = [
+      'WEBVTT',
+      '',
+      'intro',
+      '00:01.000 --> 00:02.000',
+      'First',
+      'Chapter 2',
+      '',
+      'Chapter 2',
+      '00:03.000 --> 00:04.000 align:start',
+      'Second',
+      '',
+      '00:05.000 --> 00:06.000',
+      'Third'
+    ].join(ending)
+
+    const track = await loadText({ stringContent })
+
+    expect(track.list[0].list.map(cue => cue.text)).toEqual([['First', 'Chapter 2'], ['Second'], ['Third']])
+  })
+})
+
 describe('WebVTT comments', () => {
   test.each([
     ['LF', '\n'],
