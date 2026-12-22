@@ -709,18 +709,23 @@ export default class Subtitle extends EventEmitter {
       this._curTexts = []
       return
     }
-    // 数据没有更新
-    if (this._cids.join('') === _cids.join('') && _gid === this._gid) {
+    // Cue indexes are local to a group and may contain multiple digits.
+    const sameGroup = _gid === this._gid
+    if (
+      sameGroup &&
+      this._cids.length === _cids.length &&
+      this._cids.every((id, i) => id === _cids[i])
+    ) {
       return
     }
     this._gid = _gid
     this._cid = _cids[0]
 
     // 需要删除的数据
-    const delCids = this.getDelCid(this._cids, _cids)
+    const delCids = sameGroup ? this.getDelCid(this._cids, _cids) : this._cids
 
     // 需要新增的数据
-    const newCids = this.getNewCid(this._cids, _cids)
+    const newCids = sameGroup ? this.getNewCid(this._cids, _cids) : _cids
 
     this._cids = _cids
     this.config.domRender && this.__remove(delCids)
