@@ -197,6 +197,19 @@ describe('subtitle byte order marks', () => {
     expect(track.format).toBe('vtt')
   })
 
+  test.each(['\n', '\r\n'])('detects one SRT cue after a leading BOM with %p', async (ending) => {
+    const content = ['1', '00:00:01,500 --> 00:00:01,750', 'Hello'].join(ending)
+    const track = await loadText({ stringContent: '\uFEFF' + content })
+    expect(track.format).toBe('srt')
+    expect(track.list[0].list[0]).toMatchObject({ start: 1.5, end: 1.75, text: ['Hello'] })
+  })
+
+  test('keeps CRLF terminators out of ASS cue text', async () => {
+    const source = assSource('0:00:01.50', '0:00:01.75') + '\nDialogue: 0,0:00:02.00,0:00:03.00,Default,,0,0,0,,World\n'
+    const track = await loadText({ stringContent: source.replace(/\n/g, '\r\n') })
+    expect(track.list[0].list.map(cue => cue.text)).toEqual([['Hello'], ['World']])
+  })
+
   test('keeps a BOM inside cue text', async () => {
     const track = await loadText({ stringContent: vttSource('before\uFEFFafter') })
 
