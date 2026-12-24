@@ -1,7 +1,7 @@
 import { isSafeInlineTagName, normalizeSafeInlineTagName } from './xss/safeInlineTags'
 
 const VTT_CHECK = /^\uFEFF?WEBVTT/i
-const SRT_CHECK = /^\d+\r?\n\d{2}:\d{2}:\d{2},\d{3}\s*-->/m
+const SRT_CHECK = /^\uFEFF?\d+\r?\n\d{2}:\d{2}:\d{2},\d{3}\s*-->/m
 const VTT_NOTE = /^NOTE(?:[ \t]|$)/
 const VTT_STYLE = /^STYLE+$/
 // eslint-disable-next-line no-useless-escape
@@ -176,7 +176,7 @@ export default class SubTitleParser {
   }
 
   static parseASS (str) {
-    const arr = str.split('\n')
+    const arr = str.split(/\r\n?|\n/)
     const retData = []
     let i = 0; let groupCount = 0
     const styles = []
