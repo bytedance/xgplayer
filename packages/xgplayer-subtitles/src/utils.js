@@ -129,7 +129,11 @@ export function getItemsByIndex (list, gid, cids) {
     return []
   }
 
-  const ret = gList.splice(cids[0], cids.length)
+  // Overlapping cues can leave gaps. Remove from the end so earlier indices stay valid.
+  const ret = cids.map(cid => gList[cid])
+  for (let i = cids.length - 1; i >= 0; i--) {
+    gList.splice(cids[i], 1)
+  }
 
   // 删除当前获取项之前的数据
   if (gid > 0) {
