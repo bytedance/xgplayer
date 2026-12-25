@@ -58,6 +58,100 @@ describe('m3u8 parser', () => {
     expect(ret.segments[0].url).toBe('https://example.test/live/playlist.m3u8?part=1')
   })
 
+  test.each([
+    ['/live/playlist.m3u8', '720p/seg0.ts', '/live/720p/seg0.ts'],
+    ['/live/playlist.m3u8', '/cdn/seg0.ts', '/cdn/seg0.ts'],
+    ['/live/playlist.m3u8', '?v=1', '/live/playlist.m3u8?v=1'],
+    [
+      '/live/playlist.m3u8',
+      'https://cdn.example.test/seg0.ts',
+      'https://cdn.example.test/seg0.ts'
+    ],
+    ['/playlist.m3u8?old=1#hash', 'seg0.ts', '/seg0.ts'],
+    ['/playlist.m3u8?old=1#hash', '?v=1', '/playlist.m3u8?v=1'],
+    ['live/playlist.m3u8', 'seg0.ts', 'live/seg0.ts'],
+    ['live/playlist.m3u8', '/cdn/seg0.ts', '/cdn/seg0.ts'],
+    ['live/playlist.m3u8', '?v=1', 'live/playlist.m3u8?v=1'],
+    ['playlist.m3u8', 'seg0.ts', 'seg0.ts'],
+    ['playlist.m3u8', '/cdn/seg0.ts', '/cdn/seg0.ts'],
+    ['playlist.m3u8', '?v=1', 'playlist.m3u8?v=1'],
+    ['https://example.test', 'seg0.ts', 'https://example.test/seg0.ts'],
+    ['https://example.test', '/seg0.ts', 'https://example.test/seg0.ts'],
+    ['https://example.test?playlist=1/2', 'seg0.ts', 'https://example.test/seg0.ts'],
+    [
+      'https://example.test?playlist=1',
+      '/cdn/seg0.ts',
+      'https://example.test/cdn/seg0.ts'
+    ],
+    ['//cdn.example.test?id=1', 'seg0.ts', '//cdn.example.test/seg0.ts'],
+    ['//cdn.example.test?id=1', '/cdn/seg0.ts', '//cdn.example.test/cdn/seg0.ts']
+  ])('resolves media URL against %s (%s)', (parentUrl, uri, expected) => {
+    const ret = parseMedia(
+      `#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\n${uri}`,
+      parentUrl
+    )
+    expect(ret.segments[0].url).toBe(expected)
+  })
+
+  test('resolves variant and rendition URLs for relative and slashless bases', () => {
+    const masterText = [
+      '#EXTM3U',
+      '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Audio",URI="audio/index.m3u8"',
+      '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Subs",URI="/subs/en.m3u8"',
+      '#EXT-X-STREAM-INF:BANDWIDTH=100000,AUDIO="audio",SUBTITLES="subs"',
+      '720p/index.m3u8'
+    ].join('\n')
+
+    const fromRootRelative = parseMaster(masterText, '/live/master.m3u8')
+    expect(fromRootRelative.streams[0].url).toBe('/live/720p/index.m3u8')
+    expect(fromRootRelative.streams[0].audioStreams[0].url).toBe('/live/audio/index.m3u8')
+    expect(fromRootRelative.streams[0].subtitleStreams[0].url).toBe('/subs/en.m3u8')
+
+    const fromSlashless = parseMaster(masterText, 'https://example.test?master=1')
+    expect(fromSlashless.streams[0].url).toBe('https://example.test/720p/index.m3u8')
+    expect(fromSlashless.streams[0].audioStreams[0].url).toBe(
+      'https://example.test/audio/index.m3u8'
+    )
+    expect(fromSlashless.streams[0].subtitleStreams[0].url).toBe(
+      'https://example.test/subs/en.m3u8'
+    )
+  })
+
+  test('resolves key, map, and part URLs for relative and slashless bases', () => {
+    const keyMapText = [
+      '#EXTM3U',
+      '#EXT-X-VERSION:7',
+      '#EXT-X-TARGETDURATION:4',
+      '#EXT-X-KEY:METHOD=AES-128,URI="enc.key",IV=0x00000000000000000000000000000001',
+      '#EXT-X-MAP:URI="/init/main.mp4"',
+      '#EXTINF:4,',
+      'seg.m4s'
+    ].join('\n')
+
+    const fromRootRelative = parseMedia(keyMapText, '/live/playlist.m3u8')
+    expect(fromRootRelative.segments[0].key?.url).toBe('/live/enc.key')
+    expect(fromRootRelative.segments[0].initSegment?.url).toBe('/init/main.mp4')
+
+    const fromSlashless = parseMedia(keyMapText, 'https://example.test?playlist=1')
+    expect(fromSlashless.segments[0].key?.url).toBe('https://example.test/enc.key')
+    expect(fromSlashless.segments[0].initSegment?.url).toBe(
+      'https://example.test/init/main.mp4'
+    )
+
+    const llText = [
+      '#EXTM3U',
+      '#EXT-X-TARGETDURATION:4',
+      '#EXT-X-PART-INF:PART-TARGET=1',
+      '#EXT-X-PART:DURATION=1,URI="part0.m4s",INDEPENDENT=YES'
+    ].join('\n')
+
+    const llFromRootRelative = parseMedia(llText, '/live/playlist.m3u8', true)
+    expect(llFromRootRelative.segments[0].url).toBe('/live/part0.m4s')
+
+    const llFromSlashless = parseMedia(llText, 'https://example.test?playlist=1', true)
+    expect(llFromSlashless.segments[0].url).toBe('https://example.test/part0.m4s')
+  })
+
   test('No #EXTM3U', () => {
     expect(() => {
       M3U8Parser.parse('')

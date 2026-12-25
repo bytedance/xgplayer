@@ -33,8 +33,10 @@ export function getAbsoluteUrl(url: string, parentUrl?: string): string {
   const pairs = REGEXP_URL_PAIR.exec(parentUrl)
   if (!pairs) return url
   if (url[0] === '?') return `${parentUrl.split(/[?#]/)[0]}${url}`
-  if (url[0] === '/') return `${pairs[1]}${url}`
-  return `${pairs[1]}${pairs[2]}${url}`
+  const origin = pairs[1] || ''
+  if (url[0] === '/') return `${origin}${url}`
+  const basePath = pairs[2] || (origin ? '/' : '')
+  return `${origin}${basePath}${url}`
 }
 
 const CODECS_REGEXP = {
