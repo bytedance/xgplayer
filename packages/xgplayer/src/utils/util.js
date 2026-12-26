@@ -385,8 +385,8 @@ util.setTimeout = function (context, fun, time) {
     context._timers = []
   }
   const id = setTimeout(() => {
-    fun()
     util.clearTimeout(context, id)
+    fun()
   }, time)
   context._timers.push(id)
   return id
@@ -419,10 +419,10 @@ util.clearTimeout = function (context, id) {
 util.clearAllTimers = function (context) {
   const { _timers } = context
   if (util.typeOf(_timers) === 'Array') {
-    _timers.map(item => {
+    for (const item of _timers) {
       clearTimeout(item)
-    })
-    context._timerIds = []
+    }
+    _timers.length = 0
   }
 }
 
