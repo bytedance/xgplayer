@@ -79,7 +79,7 @@ class Keyboard extends BasePlugin {
   }
 
   afterCreate() {
-    this.config.disable = !this.playerConfig.keyShortcut
+    this.config.disable = this.config.disable || !this.playerConfig.keyShortcut
     const seekStep =
       typeof this.config.seekStep === 'function'
         ? this.config.seekStep(this.player)
