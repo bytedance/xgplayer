@@ -1,13 +1,13 @@
 import Subtitle from '../src/index'
 import SubTitleParser from '../src/parser'
 
-function createTrack() {
-  const cues = Array.from({ length: 51 }, (_, index) => ({
+function createTrack(longCue = 1, end = 3) {
+  const cues = Array.from({ length: 55 }, (_, index) => ({
     start: index,
     end: index + 1,
     text: [`Cue ${index}`]
   }))
-  cues[1].end = 3
+  cues[longCue].end = end
   const root = document.createElement('div')
   const subtitle = new Subtitle({})
   Object.assign(subtitle, {
@@ -41,5 +41,22 @@ describe('on-demand subtitle updates', () => {
     const active = root.firstElementChild
     subtitle._update(12.75)
     expect(root.firstElementChild).toBe(active)
+  })
+
+  test('keeps overlapping cues together at a group boundary', () => {
+    const { root, subtitle } = createTrack(48, 52)
+    subtitle._update(50.5)
+    expect(root.textContent).toBe('Cue 48Cue 50')
+    subtitle._update(52)
+    expect(root.textContent).toBe('Cue 52')
+    subtitle._update(51.5)
+    expect(root.textContent).toBe('Cue 48Cue 51')
+  })
+
+  test('does not skip a longer cue when seeking from another group', () => {
+    const { root, subtitle } = createTrack(50, 55)
+    subtitle._update(1.5)
+    subtitle._update(53.5)
+    expect(root.textContent).toBe('Cue 50Cue 53')
   })
 })

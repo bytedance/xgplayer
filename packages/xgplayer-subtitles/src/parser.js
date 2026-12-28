@@ -27,7 +27,7 @@ const TIME_REGEX_LIST = [
 ]
 // const LANG_REGEX = /^(<?.+?>(([\s\S])*?)<\/?.+?>)$/
 
-const MAX_COUNT = 50
+const GROUP_SIZE = 50
 
 const ASS_FORMAT = /^Format:\s/
 const ASS_STYLE = /^Style:\s/
@@ -91,6 +91,17 @@ function isSafeInlineTag (tag) {
   return isSafeInlineTagName(normalizeSafeInlineTagName(tag))
 }
 
+function appendCue (groups, cue) {
+  const group = groups[groups.length - 1]
+  // Lookup selects one group at a time, so never split overlapping cues.
+  if (!group || (group.list.length >= GROUP_SIZE && cue.start >= group.end)) {
+    groups.push({ start: cue.start, end: cue.end, list: [cue] })
+    return
+  }
+  group.list.push(cue)
+  group.end = Math.max(group.end, cue.end)
+}
+
 export default class SubTitleParser {
   /**
    * 解析json数据进行分组
@@ -103,23 +114,8 @@ export default class SubTitleParser {
    */
   static parseJson (list) {
     const ret = []
-    let count = 0
     for (let i = 0; i < list.length; i++) {
-      if (count >= MAX_COUNT) {
-        count = 0
-      }
-      if (count === 0) {
-        const item = {
-          start: list[i].start,
-          list: [list[i]],
-          end: list[i].end
-        }
-        ret.push(item)
-      } else {
-        ret[ret.length - 1].list.push(list[i])
-        ret[ret.length - 1].end = list[i].end
-      }
-      count++
+      appendCue(ret, list[i])
     }
     return ret
   }
@@ -178,7 +174,7 @@ export default class SubTitleParser {
   static parseASS (str) {
     const arr = str.split(/\r\n?|\n/)
     const retData = []
-    let i = 0; let groupCount = 0
+    let i = 0
     const styles = []
     let mode = []
     let lastSubTitle = null
@@ -194,21 +190,7 @@ export default class SubTitleParser {
         const subTitle = SubTitleParser.parseASSItem(arr[i].replace(ASS_DIALOGUE, ''), mode)
         if (!lastSubTitle || !(subTitle.start === lastSubTitle.start && subTitle.end === lastSubTitle.end)) {
           lastSubTitle = subTitle
-          let group = null
-          if (groupCount % MAX_COUNT === 0) {
-            group = {
-              start: lastSubTitle.start,
-              end: lastSubTitle.end,
-              list: []
-            }
-            group.list.push(lastSubTitle)
-            retData.push(group)
-          } else {
-            group = retData[retData.length - 1]
-            group.end = lastSubTitle.end
-            group.list.push(lastSubTitle)
-          }
-          groupCount++
+          appendCue(retData, lastSubTitle)
         } else {
           try {
             const { text, textTag, style } = lastSubTitle
@@ -251,7 +233,6 @@ export default class SubTitleParser {
     const arr = str.split(/\r\n?|\n/)
     const retData = []
     let i = 0
-    let groupCount = 0
     let lastSubTitle = null
     // let lastTime = null
     let isLastSpace = false
@@ -309,21 +290,7 @@ export default class SubTitleParser {
             lastSubTitle = subTitle
             lastSubTitle.text = []
             lastSubTitle.textTag = []
-            let group = null
-            if (groupCount % MAX_COUNT === 0) {
-              group = {
-                start: lastSubTitle.start,
-                end: lastSubTitle.end,
-                list: []
-              }
-              group.list.push(lastSubTitle)
-              retData.push(group)
-            } else {
-              group = retData[retData.length - 1]
-              group.end = lastSubTitle.end
-              group.list.push(lastSubTitle)
-            }
-            groupCount++
+            appendCue(retData, lastSubTitle)
           }
         } else {
           if (lastSubTitle) {
