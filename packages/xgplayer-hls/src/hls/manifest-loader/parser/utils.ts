@@ -41,7 +41,7 @@ export function getAbsoluteUrl(url: string, parentUrl?: string): string {
 
 const CODECS_REGEXP = {
   audio: [/^mp4a/, /^vorbis$/, /^opus$/, /^flac$/, /^[ae]c-3$/],
-  video: [/^avc/, /^hev/, /^hvc/, /^vp0?[89]/, /^av1$/],
+  video: [/^avc/, /^hev/, /^hvc/, /^vp0?[89]/, /^av01/],
   text: [/^vtt$/, /^wvtt/, /^stpp/]
 }
 
