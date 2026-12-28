@@ -1240,6 +1240,48 @@
   resolved "https://registry.yarnpkg.com/@esbuild/linux-loong64/-/linux-loong64-0.14.54.tgz#de2a4be678bd4d0d1ffbb86e6de779cde5999028"
   integrity sha512-bZBrLAIX1kpWelV0XemxBZllyRmM6vgFQQG2GdNb+r3Fkp0FOh1NJSvekXDs7jq70k4euu1cryLMfU+mTXlEpw==
 
+"@gglint/cli-darwin-arm64@0.8.0":
+  version "0.8.0"
+  resolved "https://registry.yarnpkg.com/@gglint/cli-darwin-arm64/-/cli-darwin-arm64-0.8.0.tgz#2a3561b50cd26262ba51e1ccefa64f372b6d6f11"
+  integrity sha512-akZ0pVyChz9qq/Y9kiya09nZ9C+8S2YEdTgSmW/O/RP8z/DoASOASSCdX2+85dfF5VLpj5GZzN0gGY5E6PI3nA==
+
+"@gglint/cli-darwin-x64@0.8.0":
+  version "0.8.0"
+  resolved "https://registry.yarnpkg.com/@gglint/cli-darwin-x64/-/cli-darwin-x64-0.8.0.tgz#a0e084e388b3ec8d148ef99b48ca7e098eb0b3a3"
+  integrity sha512-7WbYouHsx+vYTMqKYyv4N8vuAmOAwFJ1AgneARwArMFE+rEqRhyVRx00ooz1Rp8flOYlPNZttw2u6eb+NpZvxA==
+
+"@gglint/cli-linux-arm64@0.8.0":
+  version "0.8.0"
+  resolved "https://registry.yarnpkg.com/@gglint/cli-linux-arm64/-/cli-linux-arm64-0.8.0.tgz#ba81d5028215eff3b1581ef0927ac2230fb6bb9a"
+  integrity sha512-cPOb+obX3aoDJFDJgvu+knHK4HR4htmz0CxchUGSReHh30Ggymly8cqPQQPHpFG80EMvHOyO+oEDAPCcjZIHaw==
+
+"@gglint/cli-linux-x64@0.8.0":
+  version "0.8.0"
+  resolved "https://registry.yarnpkg.com/@gglint/cli-linux-x64/-/cli-linux-x64-0.8.0.tgz#af5f5abcda6d416d0a18b321a6ae4ea0e88706a6"
+  integrity sha512-u6uCsAbCBzhD8oL26qk354cuXnNp/QlJkTY9iJxIec6B3oxYp7CR2duHqrroP7bva2HUOYLT8vXLZE624oOlSQ==
+
+"@gglint/cli-win32-arm64@0.8.0":
+  version "0.8.0"
+  resolved "https://registry.yarnpkg.com/@gglint/cli-win32-arm64/-/cli-win32-arm64-0.8.0.tgz#d2e6adcc7b8962d7b5ca6b3ccfb42cb774a28046"
+  integrity sha512-ceHPRqxHGz/7+9g1KHJWXvgfD6mNvEI7SpKBArubeidsI1WmScI4nTfd7lgaY+GTzICMMuLNwaalTBRlV6snMQ==
+
+"@gglint/cli-win32-x64@0.8.0":
+  version "0.8.0"
+  resolved "https://registry.yarnpkg.com/@gglint/cli-win32-x64/-/cli-win32-x64-0.8.0.tgz#0ff9fd35f5ae1975c47fce3f6fdedf9a4bc45b15"
+  integrity sha512-ARFZsxpkAYaBtaxwKt1YeEjQCpzRWqoDbwnfPjdNNOAJYmMXZEFl9ZuzE5aPZ5qp+gUym+PMFu00Ah0NK5iGzg==
+
+"@gglint/cli@^0.8.0":
+  version "0.8.0"
+  resolved "https://registry.yarnpkg.com/@gglint/cli/-/cli-0.8.0.tgz#671b9a93034ad7fec18e372839941d937134b211"
+  integrity sha512-L+uFYRX8cCaIg3udHbDdIoBKVQaXtNBbfeceS9dXEKEwCV4l/QXgyk404A6C5rT8MLwcgWvrbFPZ4qXtdLh6yg==
+  optionalDependencies:
+    "@gglint/cli-darwin-arm64" "0.8.0"
+    "@gglint/cli-darwin-x64" "0.8.0"
+    "@gglint/cli-linux-arm64" "0.8.0"
+    "@gglint/cli-linux-x64" "0.8.0"
+    "@gglint/cli-win32-arm64" "0.8.0"
+    "@gglint/cli-win32-x64" "0.8.0"
+
 "@istanbuljs/load-nyc-config@^1.0.0":
   version "1.1.0"
   resolved "https://registry.yarnpkg.com/@istanbuljs/load-nyc-config/-/load-nyc-config-1.1.0.tgz#fd3db1d59ecf7cf121e80650bb86712f9b55eced"

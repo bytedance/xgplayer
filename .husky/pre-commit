@@ -6,3 +6,6 @@ if git diff --cached --name-only --diff-filter=ACMR | grep -qE '\.tsx?$'; then
   echo "Staged TS detected — running strict typecheck (yarn typecheck)…"
   yarn -s typecheck
 fi
+
+# gglint: no secrets in agent config files
+yarn -s gglint secrets --staged
