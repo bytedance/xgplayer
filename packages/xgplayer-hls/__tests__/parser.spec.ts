@@ -237,6 +237,15 @@ describe('m3u8 parser', () => {
     expect(ret.streams[5].name).toBe('380')
   })
 
+  test('reads the video codec of an AV1 variant', () => {
+    const ret = parseMaster(
+      '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=836280,CODECS="av01.0.05M.08,mp4a.40.2"\nav1.m3u8',
+      'https://example.test/live/master.m3u8'
+    )
+    expect(ret.streams[0].videoCodec).toBe('av01.0.05M.08')
+    expect(ret.streams[0].audioCodec).toBe('mp4a.40.2')
+  })
+
   test('Audio and video separation', () => {
     const ret = parseMaster(`
       #EXTM3U
