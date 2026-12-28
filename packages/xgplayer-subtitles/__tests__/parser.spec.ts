@@ -116,6 +116,19 @@ function vttSource(text = 'Hello', withStyle = false) {
   ].join('\n')
 }
 
+describe('overlapping subtitle cues', () => {
+  test.each([
+    ['webvtt', 'WEBVTT\n\n00:00.000 --> 00:06.000\nLong\n\n00:01.000 --> 00:02.000\nShort'],
+    ['srt', '1\n00:00:00,000 --> 00:00:06,000\nLong\n\n2\n00:00:01,000 --> 00:00:02,000\nShort'],
+    ['ass', [assSource('0:00:00.00', '0:00:06.00', 'Long'), 'Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Short'].join('\n')]
+  ])('keeps the longer %s cue reachable after the last cue ends', async (_, stringContent) => {
+    const { list } = await loadText({ stringContent })
+    expect(findIndexByTime(3, list, -1)).toBe(0)
+    expect(findCIndexByTime(3, list[0].list, -1)).toEqual([0])
+    expect(findIndexByTime(6, list, -1)).toBe(-1)
+  })
+})
+
 describe('WebVTT cue identifiers', () => {
   test.each(['\n', '\r\n', '\r'])('keeps named identifiers out of the preceding cue with %j', async ending => {
     const stringContent = [

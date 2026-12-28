@@ -696,9 +696,11 @@ export default class Subtitle extends EventEmitter {
       return
     }
     const _gid = Util.findIndexByTime(currentTime, this.currentText.list, this._gid)
+    // Cue indexes are local to a group.
+    const sameGroup = _gid === this._gid
     let _cids = []
     if (_gid > -1) {
-      _cids = Util.findCIndexByTime(currentTime, this.currentText.list[_gid].list, this._cid)
+      _cids = Util.findCIndexByTime(currentTime, this.currentText.list[_gid].list, sameGroup ? this._cid : -1)
     }
 
     // 当前没有数据，清空
@@ -709,8 +711,6 @@ export default class Subtitle extends EventEmitter {
       this._curTexts = []
       return
     }
-    // Cue indexes are local to a group and may contain multiple digits.
-    const sameGroup = _gid === this._gid
     if (
       sameGroup &&
       this._cids.length === _cids.length &&
