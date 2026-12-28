@@ -147,7 +147,7 @@ export default class SubTitleParser {
       } else {
         text = values[values.length - 1] + ''
       }
-      text = text.replace(/\\n+/g, '')
+      text = text.replace(/\{[^}]*\}/g, '').replace(/\\n+/g, '')
       text = htmlEncodeAll(text)
       values[mode.length - 1] = text
       mode.map((key, index) => {

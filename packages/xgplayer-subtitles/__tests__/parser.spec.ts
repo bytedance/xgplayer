@@ -58,6 +58,16 @@ describe('subtitle timestamp precision', () => {
   })
 
   test.each([
+    ['{\\an8}Top', 'Top'],
+    ['{\\i1}One{\\i0}, two', 'One, two'],
+    ['{\\pos(320,40)}Sign', 'Sign'],
+    ['One {brace', 'One {brace']
+  ])('leaves ASS override tags out of cue text: %s', (source, expected) => {
+    const { list } = SubTitleParser.parseASS(assSource('0:00:01.00', '0:00:02.00', source))
+
+    expect(list[0].list[0].text).toEqual([expected])
+  })
+  test.each([
     [1.06, -1],
     [1.49, -1],
     [1.5, 0],
