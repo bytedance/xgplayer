@@ -1,4 +1,54 @@
-import { EVENT } from 'xgplayer-streaming-shared'
+import type EventEmitter from 'eventemitter3'
+import { EVENT } from '../event'
+
+interface StatsSampleUnit {
+  length: number
+}
+
+interface StatsVideoSample {
+  duration: number
+  gopId: number
+  units: StatsSampleUnit[]
+}
+
+interface StatsVideoMeta {
+  width: number
+  height: number
+  codec: string
+  codecType: string
+  fpsNum?: number
+  fpsDen?: number
+}
+
+interface StatsAudioMeta {
+  codec: string
+  sampleRate: number
+  channelCount: number
+}
+
+interface StatsScriptDataPayload {
+  data?: {
+    onMetaData?: {
+      framerate?: number
+    }
+  }
+}
+
+interface StatsCore extends EventEmitter {
+  media?: {
+    currentTime?: number
+    decodeFps?: number
+  } | null
+  speedInfo?: () => {
+    speed?: number
+    avgSpeed?: number
+    totalSize?: number
+    totalCost?: number
+  }
+  bufferInfo?: () => {
+    remaining?: number
+  }
+}
 
 class Stats {
   encodeType = '' // hevc | avc
@@ -13,15 +63,16 @@ class Stats {
   channelCount = 0
   gop = 0 // 第一个gop帧数
 
-  _bitsAccumulateSize = 0
-  _bitsAccumulateDuration = 0
-  _startGopId = -1
+  private _timescale: number
+  private _bitsAccumulateSize = 0
+  private _bitsAccumulateDuration = 0
+  private _startGopId = -1
 
-  constructor (timescale) {
+  constructor(timescale: number) {
     this._timescale = timescale
   }
 
-  getStats () {
+  getStats() {
     return {
       encodeType: this.encodeType,
       audioCodec: this.audioCodec,
@@ -37,18 +88,18 @@ class Stats {
     }
   }
 
-  setEncodeType (encode) {
+  setEncodeType(encode: string) {
     this.encodeType = encode
   }
 
-  setFpsFromScriptData ({data}) {
+  setFpsFromScriptData({ data }: StatsScriptDataPayload) {
     const fps = data?.onMetaData?.framerate
     if (fps && fps > 0 && fps < 100) {
       this.fps = fps
     }
   }
 
-  setVideoMeta (track) {
+  setVideoMeta(track: StatsVideoMeta) {
     this.width = track.width
     this.height = track.height
     this.videoCodec = track.codec
@@ -61,24 +112,24 @@ class Stats {
     }
   }
 
-  setAudioMeta (track) {
+  setAudioMeta(track: StatsAudioMeta) {
     this.audioCodec = track.codec
     this.samplerate = track.sampleRate
     this.channelCount = track.channelCount
   }
 
-  setDomain (responseUrl) {
+  setDomain(responseUrl: string) {
     this.domain = responseUrl.split('/').slice(2, 3)[0]
   }
 
-  updateBitrate (samples) {
+  updateBitrate(samples: StatsVideoSample[]) {
     if (!this.fps || this.fps >= 100) {
       if (samples.length) {
-        const duration = samples.reduce((a,b) => a += b.duration, 0) / samples.length
+        const duration = samples.reduce((a, b) => (a += b.duration), 0) / samples.length
         this.fps = Math.round(this._timescale / duration)
       }
     }
-    samples.forEach(sample => {
+    samples.forEach((sample) => {
       if (this._startGopId === -1) {
         this._startGopId = sample.gopId
       }
@@ -96,42 +147,20 @@ class Stats {
   }
 }
 
+export class MediaStatsService {
+  private _core: StatsCore
+  private _timescale: number
+  private _stats: Stats
+  private _samples: unknown[] = []
 
-/**
- * @typedef {Object} StatsInfo
- * @property {number} downloadSpeed
- * @property {number} avgSpeed
- * @property {number} currentTime
- * @property {number} bufferEnd
- * @property {number} decodeFps
- * @property {string} encodeType
- * @property {string} audioCodec
- * @property {string} videoCodec
- * @property {string} domain
- * @property {number} fps
- * @property {number} bitrate
- * @property {number} width
- * @property {number} height
- * @property {number} samplerate
- * @property {number} channelCount
- * @property {number} gop
- */
-class MediaStatsService {
-
-  _core = null
-
-  _samples = []
-
-  constructor (core, timescale = 1000) {
+  constructor(core: StatsCore, timescale = 1000) {
     this._core = core
     this._timescale = timescale
     this._stats = new Stats(timescale)
     this._bindEvents()
   }
 
-
-  /** @returns {StatsInfo} */
-  getStats () {
+  getStats() {
     const { currentTime = 0, decodeFps = 0 } = this._core?.media || {}
     return {
       ...this._stats.getStats(),
@@ -140,37 +169,46 @@ class MediaStatsService {
       totalReceivedByte: this._core?.speedInfo?.().totalSize || 0,
       totalReceivedCost: this._core?.speedInfo?.().totalCost || 0,
       currentTime,
-      bufferEnd: this._core?.bufferInfo()?.remaining || 0,
+      bufferEnd: this._core?.bufferInfo?.()?.remaining || 0,
       decodeFps
     }
   }
 
-  _bindEvents () {
-    this._core.on(EVENT.DEMUXED_TRACK, ({videoTrack}) => this._stats.updateBitrate(videoTrack.samples))
+  private _bindEvents() {
+    this._core.on(
+      EVENT.DEMUXED_TRACK,
+      ({ videoTrack }: { videoTrack: { samples: StatsVideoSample[] } }) =>
+        this._stats.updateBitrate(videoTrack.samples)
+    )
 
-    this._core.on(EVENT.FLV_SCRIPT_DATA, data => {
+    this._core.on(EVENT.FLV_SCRIPT_DATA, (data: StatsScriptDataPayload) => {
       this._stats.setFpsFromScriptData(data)
     })
 
-    this._core.on(EVENT.METADATA_PARSED, e => {
-      if (e.type === 'video') {
-        this._stats.setVideoMeta(e.track)
-      } else {
-        this._stats.setAudioMeta(e.track)
+    this._core.on(
+      EVENT.METADATA_PARSED,
+      (
+        e:
+          | { type: 'video'; track: StatsVideoMeta }
+          | { type: 'audio'; track: StatsAudioMeta }
+      ) => {
+        if (e.type === 'video') {
+          this._stats.setVideoMeta(e.track)
+        } else {
+          this._stats.setAudioMeta(e.track)
+        }
       }
-    })
+    )
 
-    this._core.on(EVENT.TTFB, e => {
+    this._core.on(EVENT.TTFB, (e: { responseUrl: string }) => {
       this._stats.setDomain(e.responseUrl)
     })
-
   }
 
-  reset () {
+  reset() {
     this._samples = []
     this._stats = new Stats(this._timescale)
   }
-
 }
 
-export { MediaStatsService }
+export type StatsInfo = ReturnType<MediaStatsService['getStats']>
