@@ -622,7 +622,7 @@ export class MP4Parser {
       for (let i = 0; i < ret.ppsLength; i++) {
         const size = readBig16(data, start)
         start += 2
-        ret.pps.push(data.subarray(start, start += size))
+        ret.pps.push(data.subarray(start, start + size))
         start += size
       }
     })
