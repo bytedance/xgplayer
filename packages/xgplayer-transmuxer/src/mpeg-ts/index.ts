@@ -115,7 +115,7 @@ export class TsDemuxer {
       switch (pid) {
         case 0: // PAT
           if (payloadUnitStartIndicator) offset += data[offset] + 1
-          this._pmtId = ((data[offset + 10] & 0x1f) << 8) | data[offset + 11]
+          this._pmtId = TsDemuxer._parsePAT(data, offset)
           break
         case this._pmtId:
           {
@@ -434,6 +434,18 @@ export class TsDemuxer {
         offset++
       }
     }
+  }
+
+  /**
+   * @returns The PID of the PMT of the first program
+   */
+  private static _parsePAT(data: Uint8Array, offset: number) {
+    const sectionLength = ((data[offset + 1] & 0x0f) << 8) | data[offset + 2]
+    const programsEnd = offset + 3 + sectionLength - 4 // CRC
+    let program = offset + 8
+    // Program number 0 is not a program, its PID belongs to the network information table
+    while (program + 4 < programsEnd && !data[program] && !data[program + 1]) program += 4
+    return ((data[program + 2] & 0x1f) << 8) | data[program + 3]
   }
 
   private static _parsePES(data: Uint8Array) {
