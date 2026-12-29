@@ -321,10 +321,16 @@ function getSegments(
   }
 
   const timescale = track.mdia.mdhd?.timescale
-  const { stts, stsc, stsz, stco, stss, ctts } = stbl
-  if (!timescale || !stts || !stsc || !stsz || !stco || (type === 'video' && !stss)) {
+  const { stts, stsc, stsz, stco, ctts } = stbl
+  if (!timescale || !stts || !stsc || !stsz || !stco) {
     return []
   }
+  // A video track without stss box only has key frames
+  const stss =
+    stbl.stss ||
+    (type === 'video'
+      ? { entries: Array.from(stsz.entrySizes, (_, index) => index + 1) }
+      : undefined)
 
   // chrome等浏览器内核为了修复B帧引入的CTS偏移时间，对于edts->elst box中的media_time进行了参考
   // 目前chrome仅读取media_time，不支持编辑列表的其他用途，因为它们不常见并且由更高级的协议提供更好的服务。
