@@ -54,10 +54,10 @@ function withTrailingID3(audio: Uint8Array): Uint8Array {
 }
 
 function serveRanges(data: Uint8Array): void {
-  mockLoad.mockImplementation(async (_url: unknown, options: { range?: [number, number] } = {}) => {
+  mockLoad.mockImplementation(async (_url, options = {}) => {
     if (!options.range) throw new Error('Expected a Range request')
     const [start, requestedEnd] = options.range
-    const end = Math.min(requestedEnd, data.length - 1)
+    const end = Math.min(Number(requestedEnd), data.length - 1)
     return {
       data: data.subarray(start, end + 1),
       response: {

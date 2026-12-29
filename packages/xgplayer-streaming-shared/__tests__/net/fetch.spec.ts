@@ -15,7 +15,7 @@ interface FetchLoadOptions {
   url: string
   logger: typeof logger
   range: [number, number]
-  responseType: string
+  responseType: ResponseType
   rangeRequestMustReturn206?: boolean
 }
 
