@@ -363,7 +363,7 @@ export default class Subtitle extends EventEmitter {
               .then((textTrack) => {
                 this.addStyles(textTrack)
                 // 比对最近一次的信息
-                if (this._loadingTrack.id === nextSubtitle.id || this._loadingTrack.language === textTrack.language) {
+                if (Util.checkSubtitle(this._loadingTrack, textTrack)) {
                   this._loadingTrack = {}
                   this._updateCurrent(textTrack)
                   this.switchOn()
