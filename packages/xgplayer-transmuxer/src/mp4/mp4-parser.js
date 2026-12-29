@@ -784,22 +784,13 @@ export class MP4Parser {
       const entryCount = readBig32(data)
       const entries = []
       let start = 4
-      if (ret.version === 1) {
-        for (let i = 0; i < entryCount; i++) {
-          entries.push({
-            count: readBig32(data, start),
-            offset: readBig32(data, start + 4)
-          })
-          start += 8
-        }
-      } else {
-        for (let i = 0; i < entryCount; i++) {
-          entries.push({
-            count: readBig32(data, start),
-            offset: -(~readBig32(data, start + 4) + 1)
-          })
-          start += 8
-        }
+      // Offsets are signed in version 1. Some muxers write negative offsets in version 0 too.
+      for (let i = 0; i < entryCount; i++) {
+        entries.push({
+          count: readBig32(data, start),
+          offset: readInt32(data, start + 4)
+        })
+        start += 8
       }
       ret.entryCount = entryCount
       ret.entries = entries
@@ -939,7 +930,7 @@ export class MP4Parser {
           }
           if (flags & 0x800) {
             if (version) {
-              sample.cts = -(~readBig32(data, offset + 4) + 1)
+              sample.cts = readInt32(data, offset)
             } else {
               sample.cts = readBig32(data, offset)
             }

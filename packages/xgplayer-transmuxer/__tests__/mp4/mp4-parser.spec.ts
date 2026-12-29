@@ -1,5 +1,6 @@
 import { registerVideoCodec, unregisterVideoCodec } from '../../src/codec'
 import { VideoTrack } from '../../src/model'
+import { MP4 } from '../../src/mp4/mp4'
 import { getAudioSampleRate, MP4Parser } from '../../src/mp4/mp4-parser'
 
 function mp4Box(type: string, payload: Uint8Array) {
@@ -123,6 +124,48 @@ describe('MP4Parser', () => {
     ]))) as unknown as { codec: string }
 
     expect(parsed.codec).toBe('av01.2.08M.12')
+  })
+
+  test.each([0, 1])('reads negative composition offsets of a version %i ctts box', version => {
+    const parsed = MP4Parser.ctts(mp4Box('ctts', new Uint8Array([
+      version, 0, 0, 0,
+      0, 0, 0, 2,
+      0, 0, 0, 1, 0, 0, 0x04, 0x00,
+      0, 0, 0, 3, 0xff, 0xff, 0xfe, 0x00
+    ]))) as unknown as { entries: Array<{ count: number; offset: number }> }
+
+    expect(parsed.entries).toEqual([
+      { count: 1, offset: 1024 },
+      { count: 3, offset: -512 }
+    ])
+  })
+
+  test('reads the composition offset of every sample of a version 1 trun box', () => {
+    const parsed = MP4Parser.trun(mp4Box('trun', new Uint8Array([
+      1, 0, 0x0a, 0,
+      0, 0, 0, 2,
+      0, 0, 0, 100, 0, 0, 0x04, 0x00,
+      0, 0, 0, 200, 0xff, 0xff, 0xfe, 0x00
+    ]))) as unknown as { samples: Array<{ size: number; cts: number }> }
+
+    expect(parsed.samples).toEqual([
+      { size: 100, cts: 1024 },
+      { size: 200, cts: -512 }
+    ])
+  })
+
+  test.each([
+    { offsets: [1024, 0], version: 0 },
+    { offsets: [1024, -512], version: 1 }
+  ])('writes a version $version trun box for the offsets $offsets', ({ offsets, version }) => {
+    const samples = offsets.map(cts => ({ duration: 512, size: 10, flag: {}, cts }))
+    const data = MP4.trun(samples, 0)
+    const parsed = MP4Parser.trun(
+      MP4Parser.findBox(data, ['trun'])[0]
+    ) as unknown as { version: number; samples: Array<{ cts: number }> }
+
+    expect(parsed.version).toBe(version)
+    expect(parsed.samples.map(({ cts }) => cts)).toEqual(offsets)
   })
 
   test('falls back to zero for mp4a entries without sample rate data', () => {

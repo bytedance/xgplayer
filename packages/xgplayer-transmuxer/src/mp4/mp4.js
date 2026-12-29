@@ -1071,7 +1071,8 @@ export class MP4 {
       }
     })
 
-    return MP4.box(MP4.types.trun, this.extension(0, data.flags), sampleCount, offset, buffer.buffer)
+    const version = data.isVideo && data.samples.some(item => item.cts < 0) ? 1 : 0 // offsets are only signed in version 1
+    return MP4.box(MP4.types.trun, this.extension(version, data.flags), sampleCount, offset, buffer.buffer)
   }
 
   static senc (data) {
@@ -1187,8 +1188,9 @@ export class MP4 {
     const dataLen = 12 + (16 * sampleLen)
     offset += 8 + dataLen
     const data = new Uint8Array(dataLen)
+    const version = samples.some(({ cts = 0 }) => cts < 0) ? 1 : 0 // offsets are only signed in version 1
     data.set([
-      0x00, // version
+      version,
       0x00, 0x0f, 0x01, // flags
       (sampleLen >>> 24) & 0xff, (sampleLen >>> 16) & 0xff, (sampleLen >>> 8) & 0xff, sampleLen & 0xff,
       (offset >>> 24) & 0xff, (offset >>> 16) & 0xff, (offset >>> 8) & 0xff, offset & 0xff // data_offset
