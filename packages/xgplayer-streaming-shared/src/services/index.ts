@@ -1,4 +1,8 @@
+export {
+  type BandwidthChunkSample,
+  BandwidthService,
+  type BandwidthServiceOptions
+} from './bandwidth'
 export { GapService } from './gap'
-export { SeiService } from './sei'
-export { BandwidthService } from './bandwidth'
-export { MediaStatsService } from './stats'
+export { type SeiSample, SeiService } from './sei'
+export { MediaStatsService, type StatsInfo } from './stats'
