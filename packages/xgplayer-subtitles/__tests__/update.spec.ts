@@ -18,6 +18,36 @@ function createTrack(longCue = 1, end = 3) {
 }
 
 describe('on-demand subtitle updates', () => {
+  test.each(['id', 'language'])('keeps the latest selection when switching by %s alone', async key => {
+    const subtitle = new Subtitle({
+      subTitles: [
+        { [key]: 'en', stringContent: 'WEBVTT\n\n00:01.000 --> 00:02.000\nHello' },
+        { [key]: 'es', stringContent: '1\n00:00:01,000 --> 00:00:02,000\nHola' }
+      ]
+    })
+    const innerRoot = document.createElement('div')
+    Object.assign(subtitle, {
+      root: document.createElement('div'),
+      innerRoot,
+      player: { currentTime: 1.5 }
+    })
+    const select = subtitle.switch.bind(subtitle) as (track: {
+      id?: string
+      language?: string
+    }) => Promise<unknown>
+    await select({ [key]: 'es' })
+    const change = jest.fn()
+    subtitle.on('change', change)
+
+    const pending = select({ [key]: 'en' })
+    await select({ [key]: 'es' })
+    await expect(pending).rejects.toMatchObject({ code: 6 })
+
+    expect(innerRoot.textContent).toBe('Hola')
+    expect(change).toHaveBeenCalledTimes(1)
+    expect(change).toHaveBeenCalledWith(expect.objectContaining({ [key]: 'es' }))
+  })
+
   test('replaces the same local cue index when seeking between groups', () => {
     const { root, subtitle } = createTrack()
     subtitle._update(0.5)
