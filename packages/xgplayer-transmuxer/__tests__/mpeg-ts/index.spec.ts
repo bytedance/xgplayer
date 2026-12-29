@@ -70,14 +70,14 @@ describe('TsDemuxer', () => {
     const frames = Array.from({ length: FRAME_COUNT }, (_, index) => createFrame(index + 1)).flat()
 
     /** The pts is the time of the first frame that starts in the packet, as in ISO/IEC 13818-1 */
-    const createPes = (start: number, end: number) => {
+    const createPes = (start: number, end: number, { ptsOffset = 0, stray = [] as number[] } = {}) => {
       const firstFrame = Math.ceil(start / FRAME_SIZE)
       const hasPts = firstFrame * FRAME_SIZE < end
-      const pts = firstFrame * FRAME_DURATION
+      const pts = firstFrame * FRAME_DURATION + ptsOffset
       const header = hasPts
         ? [0x80, 0x80, 5, 0x21, 0, 1, (pts >> 7) & 0xff, ((pts << 1) & 0xff) | 1]
         : [0x80, 0, 0]
-      const data = frames.slice(start, end)
+      const data = [...frames.slice(start, end), ...stray]
       return createPacket(AUDIO_PID, [0, 0, 1, 0xc0, 0, header.length + data.length, ...header, ...data])
     }
     const demux = (demuxer: TsDemuxer, packets: number[], contiguous = true) => {
@@ -109,6 +109,21 @@ describe('TsDemuxer', () => {
       const split = FRAME_SIZE * 2 + 10
       const packets = [...tables, ...createPes(0, split), ...createPes(FRAME_SIZE * 4, frames.length)]
       expect(demux(new TsDemuxer(), packets)).toEqual([...allFrames.slice(0, 2), ...allFrames.slice(4)])
+    })
+
+    test('does not shift the time after a stray 0xff at the end of a packet', () => {
+      const split = FRAME_SIZE * 2
+      const packets = [...tables, ...createPes(0, split, { stray: [0xff] }), ...createPes(split, frames.length)]
+      expect(demux(new TsDemuxer(), packets)).toEqual(allFrames)
+    })
+
+    test('keeps the time of the split frame when the next packet has another offset', () => {
+      const split = FRAME_SIZE * 2 + 10
+      const ptsOffset = FRAME_DURATION / 8
+      const packets = [...tables, ...createPes(0, split), ...createPes(split, frames.length, { ptsOffset })]
+      expect(demux(new TsDemuxer(), packets)).toEqual(
+        allFrames.map(([value, size, time]) => [value, size, time > 2 ? time + 1 / 8 : time])
+      )
     })
 
     test('does not join frames after a seek', () => {

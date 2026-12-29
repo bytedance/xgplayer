@@ -40,7 +40,7 @@ export class AAC {
     7350
   ]
 
-  private static readonly ADTS_HEADER_LEN_NO_CRC = 7
+  static readonly ADTS_HEADER_LEN_NO_CRC = 7
   private static readonly ADTS_CRC_LEN = 2
 
   static getRateIndexByRate(rate: number): number {
