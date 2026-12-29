@@ -38,6 +38,8 @@ export class TsDemuxer {
   private _remainingPacketData: Uint8Array | null = null
   private _videoPesData: Uint8Array[] = []
   private _audioPesData: Uint8Array[] = []
+  /** The start of an AAC frame that continues in the next PES packet */
+  private _remainingAac: { data: Uint8Array; pts: number } | null = null
   private _gopId = 0
   videoTrack: VideoTrack
   audioTrack: AudioTrack
@@ -73,6 +75,7 @@ export class TsDemuxer {
 
     if (!contiguous || discontinuity) {
       this._remainingPacketData = null
+      this._remainingAac = null
       this._videoPesData = []
       this._audioPesData = []
     } else {
@@ -368,10 +371,29 @@ export class TsDemuxer {
     this._audioPesData = []
   }
 
+  private static _joinAacData(remaining: Uint8Array, data: Uint8Array) {
+    const joined = concatUint8Array(remaining, data)
+    const frameEnd = AAC.getADTSFrameLength(joined)
+    // Another frame has to follow, otherwise the rest of the frame was lost
+    if (frameEnd < joined.length && !AAC.isADTSSyncWord(joined, frameEnd)) return
+    return joined
+  }
+
   private _parseAacData(pes: PesData) {
     const track = this.audioTrack
+    const remaining = this._remainingAac
+    const joinedData = remaining && TsDemuxer._joinAacData(remaining.data, pes.data)
+    const data = joinedData || pes.data
     let pts = pes.pts
-    if (pts === null || pts === undefined) {
+    this._remainingAac = null
+
+    if (remaining && joinedData) {
+      // The pts of the packet belongs to the first frame that starts in it, not to the joined one
+      pts =
+        pts === null || pts === undefined
+          ? remaining.pts
+          : pts - AAC.getFrameDuration(track.sampleRate)
+    } else if (pts === null || pts === undefined) {
       logger.warn('AAC pes not pts', track)
       if (!track.samples.length || !track.sampleRate) {
         return
@@ -381,8 +403,9 @@ export class TsDemuxer {
         AAC.getFrameDuration(track.sampleRate)
     }
 
-    const ret = AAC.parseADTS(pes.data, pts)
-    if (ret) {
+    const ret = AAC.parseADTS(data, pts)
+    // Without a sync word the packet has no header to read the sample rate from
+    if (ret && AAC.isADTSSyncWord(data, ret.skip)) {
       track.codec = ret.codec
       track.channelCount = ret.channelCount
       track.sampleRate = ret.sampleRate
@@ -397,7 +420,12 @@ export class TsDemuxer {
       if (ret.skip) {
         logger.warn(`Skip aac adts ${ret.skip} bits`)
       }
-      if (ret.remaining) {
+      if (ret.remaining && AAC.isADTSSyncWord(ret.remaining, 0)) {
+        this._remainingAac = {
+          data: ret.remaining,
+          pts: pts + ret.frames.length * AAC.getFrameDuration(ret.sampleRate)
+        }
+      } else if (ret.remaining) {
         logger.warn(`Remaining aac adts ${ret.remaining} bits`)
       }
       // Keep this visible in logs so malformed upstream ADTS frames can be traced

@@ -40,6 +40,85 @@ describe('TsDemuxer', () => {
     trackSnapshotTest(snap, videoTrack, audioTrack)
   })
 
+  describe('AAC frames in more than one PES packet', () => {
+    const PAYLOAD_SIZE = 20
+    const FRAME_SIZE = PAYLOAD_SIZE + 7
+    const FRAME_DURATION = 1920 // 48 kHz
+    const FRAME_COUNT = 6
+    const PMT_PID = 0x100
+    const AUDIO_PID = 0x101
+
+    const createFrame = (value: number) => [
+      0xff, 0xf1, 0x4c, 0x80, FRAME_SIZE >> 3, ((FRAME_SIZE & 7) << 5) | 0x1f, 0xfc,
+      ...Array<number>(PAYLOAD_SIZE).fill(value)
+    ]
+    const createPacket = (pid: number, payload: number[]) => {
+      const stuffing = 183 - payload.length
+      return [
+        0x47, 0x40 | (pid >> 8), pid & 0xff, 0x30,
+        stuffing, ...(stuffing ? [0, ...Array<number>(stuffing - 1).fill(0xff)] : []),
+        ...payload
+      ]
+    }
+    const tables = [
+      ...createPacket(0, [0, 0, 0xb0, 13, 0, 1, 0xc1, 0, 0, 0, 1, 0xe0 | (PMT_PID >> 8), PMT_PID & 0xff, 0, 0, 0, 0]),
+      ...createPacket(PMT_PID, [
+        0, 2, 0xb0, 18, 0, 1, 0xc1, 0, 0, 0xe0 | (AUDIO_PID >> 8), AUDIO_PID & 0xff, 0xf0, 0,
+        0x0f, 0xe0 | (AUDIO_PID >> 8), AUDIO_PID & 0xff, 0xf0, 0, 0, 0, 0, 0
+      ])
+    ]
+    const frames = Array.from({ length: FRAME_COUNT }, (_, index) => createFrame(index + 1)).flat()
+
+    /** The pts is the time of the first frame that starts in the packet, as in ISO/IEC 13818-1 */
+    const createPes = (start: number, end: number) => {
+      const firstFrame = Math.ceil(start / FRAME_SIZE)
+      const hasPts = firstFrame * FRAME_SIZE < end
+      const pts = firstFrame * FRAME_DURATION
+      const header = hasPts
+        ? [0x80, 0x80, 5, 0x21, 0, 1, (pts >> 7) & 0xff, ((pts << 1) & 0xff) | 1]
+        : [0x80, 0, 0]
+      const data = frames.slice(start, end)
+      return createPacket(AUDIO_PID, [0, 0, 1, 0xc0, 0, header.length + data.length, ...header, ...data])
+    }
+    const demux = (demuxer: TsDemuxer, packets: number[], contiguous = true) => {
+      const { audioTrack } = demuxer.demux(new Uint8Array(packets), false, contiguous)
+      expect(audioTrack.sampleRate).toBe(48000)
+      return audioTrack.samples.map(({ pts, data }) => [data[0], data.length, pts / FRAME_DURATION])
+    }
+    const allFrames = Array.from({ length: FRAME_COUNT }, (_, index) => [index + 1, PAYLOAD_SIZE, index])
+
+    test('keeps every frame, wherever it is split', () => {
+      for (let size = 7; size <= FRAME_SIZE * 3; size++) {
+        const packets = [...tables]
+        for (let start = 0; start < frames.length; start += size) {
+          packets.push(...createPes(start, Math.min(start + size, frames.length)))
+        }
+        expect(demux(new TsDemuxer(), packets)).toEqual(allFrames)
+      }
+    })
+
+    test('keeps a frame that is split between two segments', () => {
+      const demuxer = new TsDemuxer()
+      const split = FRAME_SIZE * 2 + 10
+      const samples = demux(demuxer, [...tables, ...createPes(0, split)])
+      samples.push(...demux(demuxer, createPes(split, frames.length)))
+      expect(samples).toEqual(allFrames)
+    })
+
+    test('drops the frame when its end is lost', () => {
+      const split = FRAME_SIZE * 2 + 10
+      const packets = [...tables, ...createPes(0, split), ...createPes(FRAME_SIZE * 4, frames.length)]
+      expect(demux(new TsDemuxer(), packets)).toEqual([...allFrames.slice(0, 2), ...allFrames.slice(4)])
+    })
+
+    test('does not join frames after a seek', () => {
+      const demuxer = new TsDemuxer()
+      const split = FRAME_SIZE * 2 + 10
+      demux(demuxer, [...tables, ...createPes(0, split)])
+      expect(demux(demuxer, createPes(split, frames.length), false).slice(-3)).toEqual(allFrames.slice(3))
+    })
+  })
+
   test('ts-hevc', () => {
     const [file, snap] = readMovie('ts-hevc.ts')
     const demuxer = new TsDemuxer()

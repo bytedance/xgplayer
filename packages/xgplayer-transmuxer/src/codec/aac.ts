@@ -47,6 +47,15 @@ export class AAC {
     return AAC.FREQ.indexOf(rate)
   }
 
+  static isADTSSyncWord(data: Uint8Array, offset: number): boolean {
+    // The second byte can be in the next packet
+    return data[offset] === 0xff && (offset + 1 === data.length || (data[offset + 1] & 0xf6) === 0xf0)
+  }
+
+  static getADTSFrameLength(data: Uint8Array): number {
+    return ((data[3] & 0x03) << 11) | (data[4] << 3) | ((data[5] & 0xe0) >> 5)
+  }
+
   static parseADTS(data: Uint8Array, pts: number): ADTSConfig | undefined {
     const len = data.length
     let i = 0
