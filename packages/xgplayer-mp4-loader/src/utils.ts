@@ -321,16 +321,10 @@ function getSegments(
   }
 
   const timescale = track.mdia.mdhd?.timescale
-  const { stts, stsc, stsz, stco, ctts } = stbl
+  const { stts, stsc, stsz, stco, stss, ctts } = stbl
   if (!timescale || !stts || !stsc || !stsz || !stco) {
     return []
   }
-  // A video track without stss box only has key frames
-  const stss =
-    stbl.stss ||
-    (type === 'video'
-      ? { entries: Array.from(stsz.entrySizes, (_, index) => index + 1) }
-      : undefined)
 
   // chrome等浏览器内核为了修复B帧引入的CTS偏移时间，对于edts->elst box中的media_time进行了参考
   // 目前chrome仅读取media_time，不支持编辑列表的其他用途，因为它们不常见并且由更高级的协议提供更好的服务。
@@ -361,6 +355,9 @@ function getSegments(
   const stcoEntries = stco.entries
   const stszEntrySizes = stsz.entrySizes
   const stssEntries = stss?.entries
+  const isVideo = type === 'video'
+  // A video track without stss box only has key frames
+  const isAllKeyframes = isVideo && !stssEntries
   const cttsEntries = ctts?.entries
   const cttsArr: number[] = []
   const keyframeMap: Record<number, boolean> = {}
@@ -438,8 +435,10 @@ function getSegments(
         offset: stcoEntries[chunkIndex] + offsetInChunk,
         index: pos
       }
-      if (stssEntries) {
-        if (memoryOpt) {
+      if (isVideo) {
+        if (isAllKeyframes) {
+          frame.keyframe = true
+        } else if (memoryOpt) {
           if (pos + 1 === curSyncSampleNum) {
             frame.keyframe = true
             // Because the stss table is arranged in strictly increasing order of sample number,
@@ -514,7 +513,7 @@ function getSegments(
   })
 
   const l = frames.length
-  if (!l || (stss && !frames[0].keyframe)) {
+  if (!l || (isVideo && !frames[0].keyframe)) {
     return []
   }
 
@@ -558,7 +557,7 @@ function getSegments(
   }
 
   let segGopStartIdx = 0
-  if (stss) {
+  if (isVideo) {
     const duration = segDuration * timescale
     for (let i = 0, l = gop.length; i < l; i++) {
       if (memoryOpt) {

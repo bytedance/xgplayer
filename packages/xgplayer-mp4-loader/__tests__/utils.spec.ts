@@ -8,7 +8,8 @@ function createSyntheticMoov ({
   audioSampleRate = 44100,
   audioFrameSamples = 1024,
   includeVideo = true,
-  includeStss = true
+  includeStss = true,
+  constantVideoSize = false
 } = {}) {
   const trak: Array<Record<string, unknown>> = []
   let offset = 1000
@@ -35,7 +36,9 @@ function createSyntheticMoov ({
           stbl: {
             stts: { entries: [{ count: videoFrameCount, delta: videoDelta }] },
             stsc: { entries: [{ firstChunk: 1, samplesPerChunk: 1 }] },
-            stsz: { entrySizes: stszSizes, sampleSize: 0 },
+            stsz: constantVideoSize
+              ? { entrySizes: [], sampleSize: 200 }
+              : { entrySizes: stszSizes, sampleSize: 0 },
             stco: { entries: stcoEntries },
             ...(includeStss && { stss: { entries: stssEntries } })
           }
@@ -180,10 +183,19 @@ describe('moovToSegments audio grouping and tail merging', () => {
     expect(lastAudio.frames[lastAudio.frames.length - 1].index).toBe(259)
   })
 
-  test.each([false, true])(
-    'treats every video frame as a key frame without stss box (memoryOpt=%s)',
-    (memoryOpt) => {
-      const moov = createSyntheticMoov({ videoFrameCount: 100, includeStss: false })
+  test.each([
+    [false, false],
+    [false, true],
+    [true, false],
+    [true, true]
+  ])(
+    'treats every video frame as a key frame without stss box (memoryOpt=%s, constantVideoSize=%s)',
+    (memoryOpt, constantVideoSize) => {
+      const moov = createSyntheticMoov({
+        videoFrameCount: 100,
+        includeStss: false,
+        constantVideoSize
+      })
 
       const result = moovToSegments(moov, {
         segmentDuration: 2,
@@ -195,6 +207,7 @@ describe('moovToSegments audio grouping and tail merging', () => {
 
       expect(videoFrames).toHaveLength(100)
       expect(videoFrames.every(({ keyframe }) => keyframe)).toBe(true)
+      expect(videoFrames.every(({ size }) => size === 200)).toBe(true)
       expect(result!.videoSegments[result!.videoSegments.length - 1].endTime).toBeCloseTo(4)
     }
   )
