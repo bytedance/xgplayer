@@ -1,5 +1,6 @@
 import EventEmitter from 'eventemitter3'
 import { EVENT } from '../event'
+import type { NetLoaderConfig, NetRange } from './config'
 import { NetError } from './error'
 import {
   calculateSpeed,
@@ -11,29 +12,33 @@ import {
 import { ResponseType } from './types'
 
 const CACHESIZE = 2 * 1024 * 1024
-export class FetchLoader extends EventEmitter {
-  _abortController = null
-  _timeoutTimer = null
-  _reader = null
-  _response = null
-  _aborted = false
-  _index = -1
-  _range = null
-  _receivedLength = 0
-  _running = false
-  _logger = null
-  _vid = ''
-  _firtstByte = 0
-  _onProcessMinLen = 0
-  _onCancel = null
-  _priOptions = null // 比较私有化的参数传递，回调时候透传
-  _processMaxGapTime = Infinity
-  curTimeout = 0
-  _rangeRequestMustReturn206 = false
 
-  constructor() {
-    super()
-  }
+export class FetchLoader extends EventEmitter {
+  private _abortController: AbortController | false | null = null
+  private _timeoutTimer: ReturnType<typeof setTimeout> | null = null
+  private _reader: ReadableStreamDefaultReader<Uint8Array> | null = null
+  private _response: Response | null = null
+  private _aborted = false
+  private _index: number | undefined = -1
+  private _range: NetRange | null = null
+  private _receivedLength = 0
+  private _running = false
+  private _logger: any = null
+  private _vid: string | undefined = ''
+  private _firtstByte = 0
+  private _onProcessMinLen: number | undefined = 0
+  private _onCancel: ((...args: any[]) => void) | null | undefined = null
+  private _priOptions: Record<string, any> | null = null // 比较私有化的参数传递，回调时候透传
+  private _processMaxGapTime: number | undefined = Infinity
+  private _firstMaxChunkSize?: number
+  private _timeout?: number
+  private _cache?: Uint8Array
+  private _writeIdx = 0
+  private _cacheData?: Uint8Array | null
+  curTimeout: number | undefined = 0
+  private _rangeRequestMustReturn206 = false
+  resolve?: (value: any) => void
+  reject?: (reason?: any) => void
 
   load({
     url,
@@ -66,7 +71,7 @@ export class FetchLoader extends EventEmitter {
     firstMaxChunkSize,
     processMaxGapTime,
     rangeRequestMustReturn206
-  }) {
+  }: NetLoaderConfig): Promise<any> {
     this._logger = logger
     this._aborted = false
     this._onProcessMinLen = onProcessMinLen
@@ -82,7 +87,7 @@ export class FetchLoader extends EventEmitter {
     this._firstMaxChunkSize = firstMaxChunkSize
     this._processMaxGapTime = processMaxGapTime
     this._rangeRequestMustReturn206 = !!rangeRequestMustReturn206
-    const init = {
+    const init: RequestInit = {
       method,
       headers,
       body,
@@ -92,40 +97,51 @@ export class FetchLoader extends EventEmitter {
       redirect,
       referrer,
       referrerPolicy,
-      signal: this._abortController?.signal
+      signal: this._abortController ? this._abortController.signal : undefined
     }
 
     let isTimeout = false
-    clearTimeout(this._timeoutTimer)
+    if (this._timeoutTimer !== null) {
+      clearTimeout(this._timeoutTimer)
+      this._timeoutTimer = null
+    }
 
     url = setUrlParams(url, params)
 
     const rangeValue = getRangeValue(range)
     if (rangeValue) {
+      const hasHeadersCtor = typeof Headers !== 'undefined'
       if (request) {
         headers = request.headers
       } else {
-        headers = init.headers = init.headers || (Headers ? new Headers() : {})
+        headers = init.headers = init.headers || (hasHeadersCtor ? new Headers() : {})
       }
-      if (Headers && headers instanceof Headers) {
+      if (hasHeadersCtor && headers instanceof Headers) {
         headers.append('Range', rangeValue)
+      } else if (Array.isArray(headers)) {
+        headers = init.headers = [
+          ...headers.filter(([key]) => key.toLowerCase() !== 'range'),
+          ['Range', rangeValue]
+        ]
       } else {
-        headers.Range = rangeValue
+        ;(headers as Record<string, string>).Range = rangeValue
       }
     }
     let timeoutMs = timeout
     if (dynamicTimeoutIns && typeof dynamicTimeoutIns.getTimeout === 'function') {
       timeoutMs =
         dynamicTimeoutIns.getTimeout(this._timeout) *
-        (this._priOptions.useTimeoutRatio ? dynamicTimeoutIns.timeoutRatio : 1)
-      timeoutMs = dynamicTimeoutIns.getClampedTimeout(timeoutMs)
+        (this._priOptions.useTimeoutRatio ? (dynamicTimeoutIns.timeoutRatio ?? 1) : 1)
+      if (typeof dynamicTimeoutIns.getClampedTimeout === 'function') {
+        timeoutMs = dynamicTimeoutIns.getClampedTimeout(timeoutMs)
+      }
     }
     this.curTimeout = timeoutMs
     if (timeoutMs) {
       this._timeoutTimer = setTimeout(async () => {
         isTimeout = true
         if (dynamicTimeoutIns && typeof dynamicTimeoutIns.update === 'function') {
-          this._logger.debug('[dytimeout] fetch timeout update rtt,', timeoutMs * 5)
+          this._logger.debug(`[dytimeout] fetch timeout update rtt, ${timeoutMs * 5}`)
           dynamicTimeoutIns.update(timeoutMs * 5)
         }
         await this.cancel()
@@ -144,25 +160,18 @@ export class FetchLoader extends EventEmitter {
 
     const startTime = Date.now()
     this._logger.debug(
-      '[fetch load start], index,',
-      index,
-      ',range,',
-      range,
-      ',[dytimeout]',
-      timeoutMs
+      `[fetch load start], index, ${index} ,range, ${range} ,[dytimeout] ${timeoutMs}`
     )
     return new Promise((resolve, reject) => {
       const promise = streamRes
-        ? new Promise((r) => {
-            // const response = new Response(streamRes)
-            // Object.defineProperty(response, 'url', { value: url })
-            // r(response)
-            r(streamRes)
-          })
-        : fetch(request || url, request ? undefined : init)
+        ? Promise.resolve(streamRes)
+        : fetch((request || url) as RequestInfo, request ? undefined : init)
       promise
         .then(async (response) => {
-          clearTimeout(this._timeoutTimer)
+          if (this._timeoutTimer !== null) {
+            clearTimeout(this._timeoutTimer)
+            this._timeoutTimer = null
+          }
           this._response = response
           if (this._aborted || !this._running) return
           if (transformResponse) {
@@ -187,13 +196,15 @@ export class FetchLoader extends EventEmitter {
           }
 
           const firstByteTime = Date.now()
-          this._priOptions.rtt = firstByteTime - startTime
+          if (this._priOptions) {
+            this._priOptions.rtt = firstByteTime - startTime
+          }
           if (dynamicTimeoutIns && typeof dynamicTimeoutIns.update === 'function') {
-            this._logger.debug('[dytimeout] fetch update rtt,', this._priOptions.rtt)
-            dynamicTimeoutIns.update(this._priOptions.rtt)
+            this._logger.debug(`[dytimeout] fetch update rtt, ${this._priOptions?.rtt}`)
+            dynamicTimeoutIns.update(this._priOptions?.rtt)
           }
 
-          let data
+          let data: any
           if (responseType === ResponseType.TEXT) {
             data = await response.text()
             this._running = false
@@ -223,7 +234,7 @@ export class FetchLoader extends EventEmitter {
               })
             }
           }
-          this._logger.debug('[fetch load end], index,', index, ',range,', range)
+          this._logger.debug(`[fetch load end], index, ${index} ,range, ${range}`)
           resolve(
             createResponse(
               data,
@@ -240,8 +251,11 @@ export class FetchLoader extends EventEmitter {
             )
           )
         })
-        .catch((error) => {
-          clearTimeout(this._timeoutTimer)
+        .catch((error: any) => {
+          if (this._timeoutTimer !== null) {
+            clearTimeout(this._timeoutTimer)
+            this._timeoutTimer = null
+          }
           this._running = false
           if (this._aborted && !isTimeout) return
           error =
@@ -272,7 +286,7 @@ export class FetchLoader extends EventEmitter {
         if (this._reader) {
           await this._reader.cancel()
         }
-      } catch (error) {
+      } catch {
         // ignore
       }
       this._response = this._reader = null
@@ -281,7 +295,7 @@ export class FetchLoader extends EventEmitter {
     if (this._abortController) {
       try {
         this._abortController.abort()
-      } catch (error) {
+      } catch {
         // ignore
       }
       this._abortController = null
@@ -296,7 +310,12 @@ export class FetchLoader extends EventEmitter {
     }
   }
 
-  _loadChunk(response, onProgress, st, firstByteTime) {
+  private _loadChunk(
+    response: Response,
+    onProgress: (...args: any[]) => void,
+    st: number,
+    firstByteTime: number
+  ) {
     if (!response.body || !response.body.getReader) {
       this._running = false
       const err = new NetError(
@@ -311,25 +330,25 @@ export class FetchLoader extends EventEmitter {
         vid: this._vid,
         priOptions: this._priOptions
       }
-      this.reject(err)
+      this.reject?.(err)
       return
     }
-    if (this._onProcessMinLen > 0) {
+    if (this._onProcessMinLen && this._onProcessMinLen > 0) {
       this._cache = new Uint8Array(CACHESIZE)
       this._writeIdx = 0
     }
     const reader = (this._reader = response.body.getReader())
-    let data
+    let data: ReadableStreamReadResult<Uint8Array>
 
-    let startTime
-    let endTime
+    let startTime: number
+    let endTime: number
     let lastReadDataTime = Date.now()
     const pump = async () => {
       startTime = Date.now()
       try {
         data = await reader.read()
         endTime = Date.now()
-      } catch (e) {
+      } catch (e: any) {
         // request aborted
         endTime = Date.now()
         if (!this._aborted) {
@@ -340,11 +359,11 @@ export class FetchLoader extends EventEmitter {
             vid: this._vid,
             priOptions: this._priOptions
           }
-          this.reject(e)
+          this.reject?.(e)
         }
         return
       }
-      const startRange = this._range?.length > 0 ? this._range[0] : 0
+      const startRange = this._range?.[0] ?? 0
       const startByte = startRange + this._receivedLength
       if (this._aborted) {
         this._running = false
@@ -365,93 +384,76 @@ export class FetchLoader extends EventEmitter {
         )
         return
       }
-      const curLen = data.value ? data.value.byteLength : 0
+      const chunkValue = data.value
+      const curLen = chunkValue ? chunkValue.byteLength : 0
       this._receivedLength += curLen
-      // this._logger.debug('【fetchLoader,onProgress call】,task,', this._range, ', start,', startByte, ', end,', startRange + this._receivedLength, ', done,', data.done)
-      let retData
-      if (this._onProcessMinLen > 0) {
+      let retData: Uint8Array | undefined
+      if (this._onProcessMinLen && this._onProcessMinLen > 0) {
         if (this._writeIdx + curLen >= this._onProcessMinLen || data.done) {
           retData = new Uint8Array(this._writeIdx + curLen)
-          retData.set(this._cache.subarray(0, this._writeIdx), 0)
-          curLen > 0 && retData.set(data.value, this._writeIdx)
+          if (this._cache) {
+            retData.set(this._cache.subarray(0, this._writeIdx), 0)
+          }
+          if (curLen > 0 && chunkValue) {
+            retData.set(chunkValue, this._writeIdx)
+          }
           this._writeIdx = 0
           this._logger.debug(
-            '【fetchLoader,onProgress enough】,done,',
-            data.done,
-            ',len,',
-            retData.byteLength,
-            ', writeIdx,',
-            this._writeIdx
+            `【fetchLoader,onProgress enough】,done, ${data.done} ,len, ${retData.byteLength} , writeIdx, ${this._writeIdx}`
           )
         } else {
-          if (curLen > 0 && this._writeIdx + curLen < CACHESIZE) {
-            this._cache.set(data.value, this._writeIdx)
+          if (curLen > 0 && chunkValue && this._writeIdx + curLen < CACHESIZE) {
+            this._cache?.set(chunkValue, this._writeIdx)
             this._writeIdx += curLen
             this._logger.debug(
-              '【fetchLoader,onProgress cache】,len,',
-              curLen,
-              ', writeIdx,',
-              this._writeIdx
+              `【fetchLoader,onProgress cache】,len, ${curLen} , writeIdx, ${this._writeIdx}`
             )
-          } else if (curLen > 0) {
+          } else if (curLen > 0 && chunkValue) {
             const temp = new Uint8Array(this._writeIdx + curLen + 2048)
             this._logger.debug(
-              '【fetchLoader,onProgress extra start】,size,',
-              this._writeIdx + curLen + 2048,
-              ', datalen,',
-              curLen,
-              ', writeIdx,',
-              this._writeIdx
+              `【fetchLoader,onProgress extra start】,size, ${temp.byteLength} , datalen, ${curLen} , writeIdx, ${this._writeIdx}`
             )
-            temp.set(this._cache.subarray(0, this._writeIdx), 0)
-            curLen > 0 && temp.set(data.value, this._writeIdx)
+            if (this._cache) {
+              temp.set(this._cache.subarray(0, this._writeIdx), 0)
+            }
+            temp.set(chunkValue, this._writeIdx)
             this._writeIdx += curLen
             delete this._cache
             this._cache = temp
             this._logger.debug(
-              '【fetchLoader,onProgress extra end】,len,',
-              curLen,
-              ', writeIdx,',
-              this._writeIdx
+              `【fetchLoader,onProgress extra end】,len, ${curLen} , writeIdx, ${this._writeIdx}`
             )
           }
         }
       } else {
-        retData = data.value
+        retData = chunkValue
       }
       if ((retData && retData.byteLength > 0) || data.done) {
         if (this._firstMaxChunkSize) {
           if (!this._firtstByte) {
             this._firtstByte++
-            const tmp = retData.slice(0, this._firstMaxChunkSize)
-            this._cacheData = retData.slice(this._firstMaxChunkSize)
+            const tmp = (retData as Uint8Array).slice(0, this._firstMaxChunkSize)
+            this._cacheData = (retData as Uint8Array).slice(this._firstMaxChunkSize)
             retData = tmp
           } else if (this._cacheData) {
-            const tmp = new Uint8Array(this._cacheData.byteLength + retData.byteLength)
+            const chunk = retData as Uint8Array
+            const tmp = new Uint8Array(this._cacheData.byteLength + chunk.byteLength)
             tmp.set(this._cacheData, 0)
-            tmp.set(retData, this._cacheData.byteLength)
+            tmp.set(chunk, this._cacheData.byteLength)
             retData = tmp
             this._cacheData = null
           }
         }
         this._logger.debug(
-          '【fetchLoader,onProgress call】,task,',
-          this._range,
-          ', start,',
-          startByte,
-          ', end,',
-          startRange + this._receivedLength,
-          ', done,',
-          data.done,
-          st
+          `【fetchLoader,onProgress call】,task, ${this._range} , start, ${startByte} , end, ${startRange + this._receivedLength} , done, ${data.done} ${st}`
         )
         onProgress(
           retData,
           data.done,
           {
             range: [
-              this._range[0] + this._receivedLength - (retData ? retData.byteLength : 0),
-              this._range[0] + this._receivedLength
+              startRange + this._receivedLength - (retData ? retData.byteLength : 0),
+              startRange + this._receivedLength
             ],
             vid: this._vid,
             index: this._index,
@@ -464,7 +466,10 @@ export class FetchLoader extends EventEmitter {
           response
         )
         lastReadDataTime = Date.now()
-      } else if (Date.now() - lastReadDataTime >= this._processMaxGapTime) {
+      } else if (
+        this._processMaxGapTime !== undefined &&
+        Date.now() - lastReadDataTime >= this._processMaxGapTime
+      ) {
         this._logger.debug(
           `[onProgress timeout],task: ${JSON.stringify(this._range)} done: ${data.done} processMaxGapTime: ${this._processMaxGapTime}`
         )
@@ -477,19 +482,17 @@ export class FetchLoader extends EventEmitter {
         }
         this.running = false
         await this.cancel()
-        this.reject(error)
+        this.reject?.(error)
         return
       }
       if (!data.done) {
         if (this._firstMaxChunkSize) {
-          // this._firtstByte++
           setTimeout(() => {
             pump()
           }, 0)
         } else {
           pump()
         }
-        // pump()
       } else {
         const costTime = Date.now() - st
         const speed = calculateSpeed(this._receivedLength, costTime)
@@ -504,12 +507,9 @@ export class FetchLoader extends EventEmitter {
         })
         this._running = false
         this._logger.debug(
-          '[fetchLoader onProgress end],task,',
-          this._range,
-          ',done,',
-          data.done
+          `[fetchLoader onProgress end],task, ${this._range} ,done, ${data.done}`
         )
-        this.resolve(
+        this.resolve?.(
           createResponse(
             data,
             true,
@@ -537,7 +537,7 @@ export class FetchLoader extends EventEmitter {
     return this._running
   }
 
-  set running(status) {
+  set running(status: boolean) {
     this._running = status
   }
 
@@ -545,7 +545,7 @@ export class FetchLoader extends EventEmitter {
     return !!(typeof fetch !== 'undefined')
   }
 
-  _getRangeValidationErrorMessage(response) {
+  private _getRangeValidationErrorMessage(response: Response) {
     if (this._shouldAbortRangeRequestForNon206(response)) {
       return 'bad response,range request must return 206 unless redirected'
     }
@@ -556,14 +556,14 @@ export class FetchLoader extends EventEmitter {
     return ''
   }
 
-  _shouldAbortRangeRequestForNon206(response) {
+  private _shouldAbortRangeRequestForNon206(response: Response) {
     if (!this._rangeRequestMustReturn206) return false
     if (!Array.isArray(this._range) || this._range.length < 2) return false
     if (response?.status === 206) return false
     return !response?.redirected
   }
 
-  _getRangeResponseMismatchReason(response) {
+  private _getRangeResponseMismatchReason(response: Response) {
     if (!this._rangeRequestMustReturn206) return false
     return getRangeResponseMismatchReason(
       this._range,

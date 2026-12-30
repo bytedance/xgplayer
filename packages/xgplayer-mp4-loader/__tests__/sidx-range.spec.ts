@@ -1,3 +1,4 @@
+import { NetLoader } from 'xgplayer-streaming-shared'
 import MP4Loader from '../src'
 import { sidxToSegments } from '../src/utils'
 
@@ -30,21 +31,25 @@ describe('MP4Loader SIDX ranges', () => {
     const loader = new MP4Loader({ url: URL })
     loader.videoSegments = videoSegments
     loader.audioSegments = audioSegments
-    loader._loader.load = jest.fn().mockResolvedValue({
+    const loadSpy = jest.spyOn(NetLoader.prototype, 'load').mockResolvedValue({
       data: new Uint8Array([1]),
       options: { range: videoSegments[0].range }
     })
 
-    await loader.loadSegmentByTime(0)
+    try {
+      await loader.loadSegmentByTime(0)
 
-    expect(videoSegments.map((segment) => segment.range)).toEqual([
-      [120, 135],
-      [136, 143]
-    ])
-    expect(loader._loader.load).toHaveBeenCalledWith(
-      URL,
-      expect.objectContaining({ range: [120, 135] })
-    )
-    await loader.destroy()
+      expect(videoSegments.map((segment) => segment.range)).toEqual([
+        [120, 135],
+        [136, 143]
+      ])
+      expect(loadSpy).toHaveBeenCalledWith(
+        URL,
+        expect.objectContaining({ range: [120, 135] })
+      )
+      await loader.destroy()
+    } finally {
+      loadSpy.mockRestore()
+    }
   })
 })
