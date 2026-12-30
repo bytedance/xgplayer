@@ -103,6 +103,81 @@ describe('MPD SegmentList parsing', () => {
   })
 })
 
+describe('MPD SegmentTemplate parsing', () => {
+  beforeEach(() => {
+    xhrMock.mockReset()
+  })
+
+  const parseTemplate = async (template: string) => {
+    xhrMock.mockResolvedValue({
+      responseText: `<?xml version="1.0" encoding="UTF-8"?>
+        <MPD type="static" mediaPresentationDuration="PT6S">
+          <Period>
+            <AdaptationSet mimeType="video/mp4">
+              <SegmentTemplate ${template} />
+              <Representation id="v1" bandwidth="1200000" codecs="avc1.4D401E" />
+            </AdaptationSet>
+          </Period>
+        </MPD>`
+    })
+    const mpd = new MPD('https://example.com/vod/manifest.mpd')
+    await waitForReady(mpd)
+    const video = mpd.mediaList.video[0] as ParsedDashTrack
+    return {
+      init: video.initSegment,
+      media: video.mediaSegments.map((item) => item.url)
+    }
+  }
+
+  test('fills $Number$ without a width', async () => {
+    const { init, media } = await parseTemplate(
+      'timescale="90000" duration="180000" startNumber="1" initialization="$RepresentationID$-init.m4s" media="$RepresentationID$-$Number$.m4s"'
+    )
+    expect(init).toBe('https://example.com/vod/v1-init.m4s')
+    expect(media).toEqual([
+      'https://example.com/vod/v1-1.m4s',
+      'https://example.com/vod/v1-2.m4s',
+      'https://example.com/vod/v1-3.m4s'
+    ])
+  })
+
+  test('pads $Number$ to any width and keeps longer numbers whole', async () => {
+    const { media } = await parseTemplate(
+      'timescale="1" duration="2" startNumber="9999" initialization="init.m4s" media="$Number%05d$/$Number%04d$.m4s"'
+    )
+    expect(media).toEqual([
+      'https://example.com/vod/09999/9999.m4s',
+      'https://example.com/vod/10000/10000.m4s',
+      'https://example.com/vod/10001/10001.m4s'
+    ])
+  })
+
+  test('fills an identifier each time it is used, $Bandwidth$ and $$', async () => {
+    const { init, media } = await parseTemplate(
+      'timescale="1" duration="6" startNumber="1" initialization="$Bandwidth$/init.m4s" media="$RepresentationID$/$Bandwidth$/$RepresentationID$-$$$Number$.m4s"'
+    )
+    expect(init).toBe('https://example.com/vod/1200000/init.m4s')
+    expect(media).toEqual(['https://example.com/vod/v1/1200000/v1-$1.m4s'])
+  })
+
+  test('fills a template that is an absolute URL', async () => {
+    const { media } = await parseTemplate(
+      'timescale="1" duration="6" startNumber="1" initialization="init.m4s" media="https://cdn.example.com/$RepresentationID$-$Number$.m4s"'
+    )
+    expect(media).toEqual(['https://cdn.example.com/v1-1.m4s'])
+  })
+
+  test('uses 1 for a missing startNumber or timescale', async () => {
+    const { media } = await parseTemplate(
+      'duration="3" initialization="init.m4s" media="seg-$Number$.m4s"'
+    )
+    expect(media).toEqual([
+      'https://example.com/vod/seg-1.m4s',
+      'https://example.com/vod/seg-2.m4s'
+    ])
+  })
+})
+
 describe('util.durationConvert', () => {
   test('converts ISO 8601 durations with any combination of H, M and S', () => {
     expect(durationConvert('PT1H2M3.5S')).toBe(3723.5)

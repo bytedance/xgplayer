@@ -85,16 +85,6 @@ util.durationConvert = function (value) {
 }
 
 /**
- * [前补0]
- * @param  {Number} num [传入的数字]
- * @param  {Number} n [要保留的字符的长度]
- * @return {String}       [补充后的字符串]
- */
-util.preFixInterge = function (num, n) {
-  return (Array(n).join(0) + num).slice(-n)
-}
-
-/**
  * [十进制转十六进制]
  * @param  {Number} value [要转换的十进制数字]
  * @return {String}       [十六进制]

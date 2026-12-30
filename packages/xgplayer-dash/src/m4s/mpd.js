@@ -48,14 +48,21 @@ function parseRange (value) {
   return range
 }
 
-function resolveSegmentURL (baseURL, segmentURL, repId) {
+function fillTemplate (template, representation, number) {
+  return template.replace(/\$(?:(RepresentationID|Bandwidth|Number)(?:%0(\d+)d)?)?\$/g, (match, name, width) => {
+    if (!name) return '$'
+    const value = { RepresentationID: representation.id, Bandwidth: representation.bandwidth, Number: number }[name]
+    if (value === undefined) return match
+    return width ? util.padStart(value, width, 0) : value
+  })
+}
+
+function resolveSegmentURL (baseURL, segmentURL, representation, number) {
   if (!segmentURL) {
     return baseURL
   }
-  if (/^(https?:)?\/\//.test(segmentURL)) {
-    return segmentURL
-  }
-  return baseURL + segmentURL.replace('$RepresentationID$', repId)
+  const path = fillTemplate(segmentURL, representation, number)
+  return /^(https?:)?\/\//.test(path) ? path : baseURL + path
 }
 
 class MPD extends EventEmitter {
@@ -213,10 +220,10 @@ class MPD extends EventEmitter {
               }
               if (ST) {
                 initSegment = ST.initialization
-                timescale = parseFloat(ST.timescale)
+                timescale = parseFloat(ST.timescale || 1)
                 duration = parseFloat(ST.duration)
                 let segmentDuration = duration / timescale
-                const start = parseInt(ST.startNumber)
+                const start = parseInt(ST.startNumber || 1)
                 const end = start + Math.ceil(self.duration / segmentDuration) - 1
                 for (let i = start; i <= end; i++) {
                   const startTime = segmentDuration * (i - start)
@@ -229,7 +236,7 @@ class MPD extends EventEmitter {
                     idx: i,
                     start: startTime,
                     end: endTime,
-                    url: baseURL + ST.media.replace('$RepresentationID$', rItem.id).replace('$Number%04d$', util.preFixInterge(i, 4)),
+                    url: resolveSegmentURL(baseURL, ST.media, rItem, i),
                     downloaded: false,
                     segmentDuration
                   })
@@ -255,7 +262,7 @@ class MPD extends EventEmitter {
                     idx: index + 1,
                     start: startTime,
                     end: endTime,
-                    url: resolveSegmentURL(baseURL, item.media, rItem.id),
+                    url: resolveSegmentURL(baseURL, item.media, rItem),
                     range: mediaRange,
                     downloaded: false,
                     segmentDuration
@@ -266,7 +273,7 @@ class MPD extends EventEmitter {
                 self.mediaList.video.push({
                   id: rItem.id,
                   baseURL,
-                  initSegment: resolveSegmentURL(baseURL, initSegment, rItem.id),
+                  initSegment: resolveSegmentURL(baseURL, initSegment, rItem),
                   initSegmentRange,
                   inited: false,
                   mediaSegments,
@@ -288,7 +295,7 @@ class MPD extends EventEmitter {
                 self.mediaList.audio.push({
                   id: rItem.id,
                   baseURL,
-                  initSegment: resolveSegmentURL(baseURL, initSegment, rItem.id),
+                  initSegment: resolveSegmentURL(baseURL, initSegment, rItem),
                   initSegmentRange,
                   inited: false,
                   mediaSegments,
