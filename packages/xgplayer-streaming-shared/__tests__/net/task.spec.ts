@@ -58,4 +58,27 @@ describe('NetLoader error handling', () => {
     await expect(loader.load('segment.ts')).resolves.toBe('ok')
     expect(load).toHaveBeenLastCalledWith(expect.objectContaining({ url: backup }))
   })
+
+  it('selects the next backup URL on first retry when url is omitted and page base matches the first backup', async () => {
+    const sameHostUrl = new URL('/a', document.baseURI).href
+    const cdnUrl = 'https://cdn.invalid/b'
+    const load = jest
+      .spyOn(XhrLoader.prototype, 'load')
+      .mockRejectedValueOnce(new Error('failed'))
+      .mockResolvedValueOnce('ok')
+    const loader = new NetLoader({
+      loaderType: LoaderType.XHR,
+      retry: 1,
+      changeUrlRetry: true,
+      urlList: [sameHostUrl, cdnUrl]
+    })
+    const onError = jest.fn()
+    loader.on('networkError', onError)
+
+    await expect(loader.load()).resolves.toBe('ok')
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({ domain: location.hostname })
+    )
+    expect(load).toHaveBeenLastCalledWith(expect.objectContaining({ url: cdnUrl }))
+  })
 })

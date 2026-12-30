@@ -1,3 +1,7 @@
+import {
+  type DynamicTimeoutInstance,
+  getSharedDynamicTimeoutIns
+} from '../../src/net/dynamic-timeout'
 import { FetchLoader } from '../../src/net/fetch'
 import { ResponseType } from '../../src/net/types'
 
@@ -15,8 +19,10 @@ interface FetchLoadOptions {
   url: string
   logger: typeof logger
   range: [number, number]
-  responseType: string
+  responseType: ResponseType
   rangeRequestMustReturn206?: boolean
+  dynamicTimeoutIns?: DynamicTimeoutInstance
+  headers?: HeadersInit
 }
 
 function loadWithFetch(options: FetchLoadOptions) {
@@ -139,5 +145,74 @@ describe('FetchLoader', () => {
       }
     })
     expect(arrayBuffer).not.toHaveBeenCalled()
+  })
+
+  test('supports dynamicTimeoutIns without getClampedTimeout (e.g. EWMA type 1)', async () => {
+    mockFetch(async () => ({
+      ok: true,
+      status: 206,
+      redirected: false,
+      url: 'https://example.com/video.mp4',
+      headers: createHeaders({
+        'content-length': '10',
+        'content-range': 'bytes 0-9/100'
+      }),
+      arrayBuffer: async () => new ArrayBuffer(10)
+    }))
+
+    const loader = new FetchLoader()
+    const dynamicTimeoutIns = getSharedDynamicTimeoutIns({
+      type: 1,
+      initialTimeout: 2500
+    })
+
+    const res = await loader.load({
+      url: 'https://example.com/video.mp4',
+      logger,
+      range: [0, 9],
+      responseType: ResponseType.ARRAY_BUFFER,
+      dynamicTimeoutIns
+    })
+
+    expect(res.response.status).toBe(206)
+    expect(loader.curTimeout).toBe(2500)
+  })
+
+  test('replaces existing Range header case-insensitively when headers is a tuple array without mutating caller input', async () => {
+    const fetchMock = jest.fn(async () => ({
+      ok: true,
+      status: 206,
+      redirected: false,
+      url: 'https://example.com/video.mp4',
+      headers: createHeaders({
+        'content-length': '10',
+        'content-range': 'bytes 0-9/100'
+      }),
+      arrayBuffer: async () => new ArrayBuffer(10)
+    }))
+    global.fetch = fetchMock as unknown as typeof fetch
+
+    const headers: [string, string][] = [
+      ['X-Custom', 'abc'],
+      ['rAnGe', 'bytes=0-1']
+    ]
+    await loadWithFetch({
+      url: 'https://example.com/video.mp4',
+      logger,
+      range: [0, 9],
+      responseType: ResponseType.ARRAY_BUFFER,
+      headers
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const callInit = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1]
+    expect(callInit.headers).toEqual([
+      ['X-Custom', 'abc'],
+      ['Range', 'bytes=0-9']
+    ])
+    expect(headers).toEqual([
+      ['X-Custom', 'abc'],
+      ['rAnGe', 'bytes=0-1']
+    ])
   })
 })

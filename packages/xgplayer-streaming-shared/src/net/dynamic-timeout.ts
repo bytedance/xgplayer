@@ -1,15 +1,43 @@
-function clamp(value, min, max) {
+function clamp(value: number, min: number, max: number) {
   if (typeof value !== 'number' || Number.isNaN(value)) return min
   return Math.min(max, Math.max(min, value))
 }
 
-export function getSharedDynamicTimeoutIns(dynamicTimeoutConfig) {
+export interface EwmaTimeoutOptions {
+  alpha?: number
+  minTimeout?: number
+  maxTimeout?: number
+  initialTimeout?: number
+}
+
+export interface JacobsonKarelsTimeoutOptions extends EwmaTimeoutOptions {
+  beta?: number
+  k?: number
+  timeoutRatio?: number
+}
+
+export interface DynamicTimeoutConfig extends JacobsonKarelsTimeoutOptions {
+  algorithm?: string
+  type?: number
+}
+
+export interface DynamicTimeoutInstance {
+  readonly timeoutRatio?: number
+  getTimeout(fallback?: number | null): number
+  getClampedTimeout?(timeout: number): number
+  update(sample: number): number
+  reset(): void
+}
+
+export function getSharedDynamicTimeoutIns(
+  dynamicTimeoutConfig?: DynamicTimeoutConfig | null
+) {
   if (!dynamicTimeoutConfig) return
   const cfg = dynamicTimeoutConfig
 
   if (!cfg || typeof cfg !== 'object') return
 
-  const { algorithm, type, ...opts } = cfg
+  const { algorithm: _algorithm, type, ...opts } = cfg
   if (type === 1) {
     return new EwmaTimeout(opts)
   } else {
@@ -24,8 +52,14 @@ export function getSharedDynamicTimeoutIns(dynamicTimeoutConfig) {
   初始值： EWMA_0 = 第一次收集到采样值 T0
  */
 
-export class EwmaTimeout {
-  constructor(opts = {}) {
+export class EwmaTimeout implements DynamicTimeoutInstance {
+  private _alpha: number
+  private _min: number
+  private _max: number
+  private _initial?: number
+  private _ewma?: number
+
+  constructor(opts: EwmaTimeoutOptions = {}) {
     const { alpha = 0.8, minTimeout = 0, maxTimeout = Infinity, initialTimeout } = opts
 
     this._alpha = alpha
@@ -35,14 +69,15 @@ export class EwmaTimeout {
     this._ewma = undefined
   }
 
-  getTimeout(fallback = 0) {
-    const value = this._ewma ?? this._initial ?? fallback
+  getTimeout(fallback: number | null = 0) {
+    const value = this._ewma ?? this._initial ?? fallback ?? 0
     return clamp(Math.round(value), this._min, this._max)
   }
 
-  update(sample) {
-    if (typeof sample !== 'number' || Number.isNaN(sample) || sample < 0)
+  update(sample: number) {
+    if (typeof sample !== 'number' || Number.isNaN(sample) || sample < 0) {
       return this.getTimeout()
+    }
     const lastEwma = this._ewma || 3000
     this._ewma = this._alpha * sample + (1 - this._alpha) * lastEwma
     return this.getTimeout()
@@ -70,8 +105,18 @@ export class EwmaTimeout {
   TVAR_0 = 第一次收集到采样值T0 / 2
  */
 
-export class JacobsonKarelsTimeout {
-  constructor(opts = {}) {
+export class JacobsonKarelsTimeout implements DynamicTimeoutInstance {
+  private _alpha: number
+  private _beta: number
+  private _k: number
+  private _min: number
+  private _max: number
+  private _initial: number
+  private _srtt?: number
+  private _rttvar?: number
+  private _timeoutRatio: number
+
+  constructor(opts: JacobsonKarelsTimeoutOptions = {}) {
     const {
       alpha = 0.125,
       beta = 0.25,
@@ -97,7 +142,7 @@ export class JacobsonKarelsTimeout {
     return this._timeoutRatio
   }
 
-  getTimeout(fallback = 0) {
+  getTimeout(fallback: number | null = 0) {
     const timeout =
       this._srtt !== undefined && this._rttvar !== undefined
         ? this._srtt + this._k * this._rttvar
@@ -105,13 +150,14 @@ export class JacobsonKarelsTimeout {
     return clamp(Math.round(timeout), this._min, this._max)
   }
 
-  getClampedTimeout(timeout) {
+  getClampedTimeout(timeout: number) {
     return clamp(Math.round(timeout), this._min, this._max)
   }
 
-  update(sample) {
-    if (typeof sample !== 'number' || Number.isNaN(sample) || sample < 0)
+  update(sample: number) {
+    if (typeof sample !== 'number' || Number.isNaN(sample) || sample < 0) {
       return this.getTimeout()
+    }
     if (this._srtt === undefined || this._rttvar === undefined) {
       this._srtt = sample
       this._rttvar = sample / 2
