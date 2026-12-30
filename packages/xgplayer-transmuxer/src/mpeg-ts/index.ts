@@ -115,7 +115,7 @@ export class TsDemuxer {
       switch (pid) {
         case 0: // PAT
           if (payloadUnitStartIndicator) offset += data[offset] + 1
-          this._pmtId = ((data[offset + 10] & 0x1f) << 8) | data[offset + 11]
+          this._pmtId = TsDemuxer._parsePAT(data, offset)
           break
         case this._pmtId:
           {
@@ -159,13 +159,13 @@ export class TsDemuxer {
           break
         case videoPid:
           if (payloadUnitStartIndicator && this._videoPesData.length) {
-            this._parseVideoData()
+            this._parseVideoData(true)
           }
           this._videoPesData.push(data.subarray(offset, start + 188))
           break
         case audioPid:
           if (payloadUnitStartIndicator && this._audioPesData.length) {
-            this._parseAudioData()
+            this._parseAudioData(true)
           }
           this._audioPesData.push(data.subarray(offset, start + 188))
           break
@@ -219,11 +219,15 @@ export class TsDemuxer {
     return data[0] === 0x47 && data[188] === 0x47 && data[376] === 0x47
   }
 
-  private _parseVideoData() {
+  /**
+   * @param isEnded Whether the next PES has started, so no more data of this PES can follow
+   */
+  private _parseVideoData(isEnded = false) {
     if (!this._videoPesData.length) return
-    const pes = TsDemuxer._parsePES(concatUint8Array(...this._videoPesData))
+    const pes = TsDemuxer._parsePES(concatUint8Array(...this._videoPesData), isEnded)
     if (!pes) {
       logger.warn('Cannot parse video pes', this._videoPesData)
+      if (isEnded) this._videoPesData = []
       return
     }
 
@@ -347,11 +351,15 @@ export class TsDemuxer {
     }
   }
 
-  private _parseAudioData() {
+  /**
+   * @param isEnded Whether the next PES has started, so no more data of this PES can follow
+   */
+  private _parseAudioData(isEnded = false) {
     if (!this._audioPesData.length) return
-    const pes = TsDemuxer._parsePES(concatUint8Array(...this._audioPesData))
+    const pes = TsDemuxer._parsePES(concatUint8Array(...this._audioPesData), isEnded)
     if (!pes) {
       logger.warn('Cannot parse audio pes', this._audioPesData)
+      if (isEnded) this._audioPesData = []
       return
     }
 
@@ -436,7 +444,19 @@ export class TsDemuxer {
     }
   }
 
-  private static _parsePES(data: Uint8Array) {
+  /**
+   * @returns The PID of the PMT of the first program
+   */
+  private static _parsePAT(data: Uint8Array, offset: number) {
+    const sectionLength = ((data[offset + 1] & 0x0f) << 8) | data[offset + 2]
+    const programsEnd = offset + 3 + sectionLength - 4 // CRC
+    let program = offset + 8
+    // Program number 0 is not a program, its PID belongs to the network information table
+    while (program + 4 < programsEnd && !data[program] && !data[program + 1]) program += 4
+    return ((data[program + 2] & 0x1f) << 8) | data[program + 3]
+  }
+
+  private static _parsePES(data: Uint8Array, isEnded: boolean) {
     const headerDataLen = data[8]
     if (
       headerDataLen === null ||
@@ -447,7 +467,8 @@ export class TsDemuxer {
     const startPrefix = (data[0] << 16) | (data[1] << 8) | data[2]
     if (startPrefix !== 1) return
     const pesLen = (data[4] << 8) + data[5]
-    if (pesLen && pesLen > data.length - 6) return
+    // Wait for the missing data, unless the PES has ended: then packets were lost
+    if (!isEnded && pesLen && pesLen > data.length - 6) return
 
     let pts: number | undefined
     let dts: number | undefined

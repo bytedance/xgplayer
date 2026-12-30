@@ -332,6 +332,48 @@ describe('m3u8 parser', () => {
     expect(ret.streams[4].audioGroup).toBe('default-audio-group')
   })
 
+  test('keeps the start metadata when a later date range tag supplies the end', () => {
+    const start = '2026-01-01T12:00:00.000Z'
+    const end = '2026-01-01T12:00:04.500Z'
+    const ret = parseMedia([
+      '#EXTM3U',
+      '#EXT-X-TARGETDURATION:5',
+      `#EXT-X-PROGRAM-DATE-TIME:${start}`,
+      `#EXT-X-DATERANGE:ID="break",START-DATE="${start}",CLASS="ad",PLANNED-DURATION=5`,
+      '#EXTINF:4.5,',
+      'segment.ts',
+      `#EXT-X-DATERANGE:ID="break",START-DATE="${start}",END-DATE="${end}",DURATION=4.5`
+    ].join('\n'))
+
+    expect(ret.dateRanges.break).toMatchObject({
+      CLASS: 'ad',
+      'PLANNED-DURATION': '5',
+      DURATION: '4.5',
+      _startDate: new Date(start),
+      _endDate: new Date(end)
+    })
+  })
+
+  test('keeps the first end date when a repeated date range conflicts', () => {
+    const start = '2026-01-01T12:00:00Z'
+    const tag = `#EXT-X-DATERANGE:ID="marker",START-DATE="${start}"`
+    const ret = parseMedia([
+      '#EXTM3U',
+      '#EXT-X-TARGETDURATION:5',
+      `#EXT-X-PROGRAM-DATE-TIME:${start}`,
+      `${tag},END-DATE="${start}"`,
+      `${tag},END-DATE="2026-01-01T12:00:04Z"`,
+      `#EXT-X-DATERANGE:ID="early",START-DATE="${start}",END-DATE="2026-01-01T11:59:59Z"`,
+      `#EXT-X-DATERANGE:ID="invalid",START-DATE="${start}",END-DATE="invalid"`,
+      '#EXTINF:5,',
+      'segment.ts'
+    ].join('\n'))
+
+    expect(ret.dateRanges.marker._endDate).toEqual(new Date(start))
+    expect(ret.dateRanges.early).toBeUndefined()
+    expect(ret.dateRanges.invalid).toBeUndefined()
+  })
+
   test('Media Playlist', () => {
     const ret = parseMedia(`
     # comment
