@@ -40,6 +40,27 @@ describe('TsDemuxer', () => {
     trackSnapshotTest(snap, videoTrack, audioTrack)
   })
 
+  test('find the program behind the network entry of the PAT', () => {
+    const [file, snap] = readMovie('ts-avc.ts')
+    const withNetworkEntry = file.slice()
+    for (let i = 0; i < file.length; i += 188) {
+      if (((file[i + 1] & 0x1f) << 8) | file[i + 2]) continue
+      const section = i + 5 + file[i + 4]
+      const program = file.slice(section + 8, section + 12)
+      withNetworkEntry[section + 2] += 4
+      withNetworkEntry.set([0x00, 0x00, 0xe0, 0x10], section + 8)
+      withNetworkEntry.set(program, section + 12)
+    }
+
+    const { videoTrack, audioTrack } = new TsDemuxer().demuxAndFix(
+      withNetworkEntry,
+      true,
+      false
+    )
+
+    trackSnapshotTest(snap, videoTrack, audioTrack)
+  })
+
   test.each(['video', 'audio'] as const)('skip only the damaged %s PES', type => {
     const [file] = readMovie('ts-avc.ts')
     const good = new TsDemuxer().demux(file, true, false)

@@ -53,6 +53,14 @@ export class AMF {
         }
       }
         break
+      case 5: // Null type
+        value = null
+        break
+      case 6: // Undefined type
+        break
+      case 7: // Reference type, the index of an earlier object
+        offset += 2
+        break
       case 8: { // ECMA array type (Mixed array)
         value = {}
         offset += 4 // ECMAArrayLength(UI32)
