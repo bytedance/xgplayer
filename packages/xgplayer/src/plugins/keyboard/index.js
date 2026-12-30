@@ -21,7 +21,12 @@ function preventDefault(e) {
 function isDisableTag(el) {
   const tagName = el.tagName
 
-  if (tagName === 'INPUT' || tagName === 'TEXTAREA' || el.isContentEditable) {
+  if (
+    tagName === 'INPUT' ||
+    tagName === 'TEXTAREA' ||
+    tagName === 'SELECT' ||
+    el.isContentEditable
+  ) {
     return true
   }
 
@@ -42,7 +47,7 @@ class Keyboard extends BasePlugin {
       checkVisible: false, // Whether to check the visibility when the shortcut key takes effect
       disableBodyTrigger: false, // Whether to monitor the shortcut keys on the body
       disableRootTrigger: false, // 是否在player.root上做快捷键监听
-      isGlobalTrigger: true, // Whether the shortcut key needs to be triggered globally
+      isGlobalTrigger: true, // Global shortcuts skip inputs, textareas, selects and editable content
       keyCodeMap: {},
       disable: false,
       playbackRate: 2, // 长按倍速限制
