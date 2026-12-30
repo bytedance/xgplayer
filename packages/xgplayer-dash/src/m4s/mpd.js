@@ -37,6 +37,15 @@ function toNode (value) {
   return value
 }
 
+function resolveBaseURL (baseURL, node) {
+  const item = toNode(node.BaseURL)
+  if (!item) {
+    return baseURL
+  }
+  // a BaseURL with attributes, such as serviceLocation, is an object
+  return new URL(item.__text || item, new URL(baseURL, window.location.href)).href
+}
+
 function parseRange (value) {
   if (!value || typeof value !== 'string') {
     return null
@@ -96,15 +105,14 @@ class MPD extends EventEmitter {
           if (result.mediaPresentationDuration) {
             self.duration = util.durationConvert(result.mediaPresentationDuration)
           }
-          let MpdBaseURL = ''
-          if (result.BaseURL) {
-            MpdBaseURL = result.BaseURL[0]
-          }
+          const manifestDir = url.split(/[?#]/)[0].replace(/[^/]*$/, '')
+          const mpdBaseURL = resolveBaseURL(manifestDir, result)
           const Period = result.Period[0]
           if (!self.duration && Period && Period.duration) {
             self.duration = util.durationConvert(Period.duration)
           }
           meta.duration = self.duration
+          const periodBaseURL = resolveBaseURL(mpdBaseURL, Period)
           Period.AdaptationSet.forEach((asItem, asIndex) => {
             let mimeType = 'video/mp4'
             let codecs = 'avc1.64001E'
@@ -134,6 +142,7 @@ class MPD extends EventEmitter {
                 bandwidth = parseFloat(asItem.bandwidth)
               }
             }
+            const asBaseURL = resolveBaseURL(periodBaseURL, asItem)
             asItem.Representation.forEach((rItem, rIndex) => {
               if (repID.indexOf(rItem.id) > -1) {
                 rItem.id = (parseInt(repID[repID.length - 1]) + 1).toString()
@@ -144,7 +153,7 @@ class MPD extends EventEmitter {
               const mediaSegments = []
               let timescale = 0
               let duration = 0
-              let baseURL = url.slice(0, url.lastIndexOf('/') + 1) + MpdBaseURL
+              const baseURL = resolveBaseURL(asBaseURL, rItem)
               if (rItem.mimeType) {
                 mimeType = rItem.mimeType
               }
@@ -189,9 +198,6 @@ class MPD extends EventEmitter {
                 if (rItem.bandwidth) {
                   bandwidth = parseFloat(rItem.bandwidth)
                 }
-              }
-              if (rItem.BaseURL && rItem.BaseURL.length > 0) {
-                baseURL += rItem.BaseURL[0]
               }
               let ST
               if (asItem.SegmentTemplate && asItem.SegmentTemplate.length > 0) {
