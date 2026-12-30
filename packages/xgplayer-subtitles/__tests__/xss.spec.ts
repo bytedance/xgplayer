@@ -1,5 +1,6 @@
 import Subtitle from '../src'
 import SubTitleParser from '../src/parser'
+import * as Util from '../src/utils'
 
 describe('xgplayer-subtitles XSS handling', () => {
   test('encodes HTML metacharacters when parsing VTT subtitle text', () => {
@@ -153,5 +154,67 @@ describe('xgplayer-subtitles XSS handling', () => {
     expect(bold).not.toBe(null)
     expect(bold!.className).toBe('strong')
     expect(bold!.textContent).toBe('Bold')
+  })
+
+  describe('character references in subtitle files', () => {
+    function renderFile (source: string, options = {}) {
+      const subtitle = new Subtitle({ subTitles: [], ...options })
+      subtitle.innerRoot = document.createElement('div')
+      SubTitleParser.parse(source, (ret: { format: string, list: Array<{ list: object[] }> }) => {
+        subtitle.currentText = { format: ret.format }
+        subtitle.__render(ret.list[0].list)
+      })
+      return subtitle.innerRoot
+    }
+
+    test.each([
+      ['Tom &amp; Jerry', 'Tom & Jerry'],
+      ['<b>AT&amp;T</b>', 'AT&T'],
+      ['5 &lt; 7 &gt; 3', '5 < 7 > 3'],
+      ['a&nbsp;b', 'a\u00A0b'],
+      ['&lrm;(a)&rlm;', '\u200E(a)\u200F'],
+      ['it&#39;s &#x1F600;', 'it\'s \u{1F600}'],
+      ['&amp;lt;', '&lt;'],
+      ['don&rsquo;t&hellip; &copy;', 'don\u2019t\u2026 \u00A9'],
+      ['&#0;&#128;', '\uFFFD\u20AC'],
+      ['R&D &unknown; &notit; AT&T;', 'R&D &unknown; &notit; AT&T;']
+    ])('shows WebVTT text %s as %s', (text, expected) => {
+      const root = renderFile(`WEBVTT\n\n00:01.000 --> 00:03.000\n${text}\n`)
+
+      expect(root.textContent).toBe(expected)
+    })
+
+    test('decodes references when words appear one by one', () => {
+      jest.useFakeTimers()
+      const splitWords = jest.spyOn(Util, 'splitWords')
+      try {
+        const root = renderFile('WEBVTT\n\n00:01.000 --> 00:03.000\nTom &amp; Jerry\n', { renderMode: 'step' })
+        jest.advanceTimersByTime(600)
+
+        expect(root.querySelector('.text-track-space')!.textContent).toBe('Tom & Jerry')
+        expect(splitWords).toHaveBeenCalledWith('Tom & Jerry')
+      } finally {
+        splitWords.mockRestore()
+        jest.clearAllTimers()
+        jest.useRealTimers()
+      }
+    })
+
+    test('leaves references in SRT files as written', () => {
+      const root = renderFile('1\n00:00:01,000 --> 00:00:03,000\nTom &amp; Jerry\n')
+
+      expect(root.textContent).toBe('Tom &amp; Jerry')
+    })
+
+    test.each([
+      ['&lt;b&gt;bold&lt;/b&gt;', '<b>bold</b>'],
+      ['&lt;img src=x onerror=alert(1)&gt;', '<img src=x onerror=alert(1)>'],
+      ['&#60;script&#62;alert(1)&#60;/script&#62;', '<script>alert(1)</script>']
+    ])('keeps escaped markup %s as text', (text, expected) => {
+      const root = renderFile(`WEBVTT\n\n00:01.000 --> 00:03.000\n${text}\n`)
+
+      expect(root.textContent).toBe(expected)
+      expect(root.querySelector('b, img, script')).toBe(null)
+    })
   })
 })

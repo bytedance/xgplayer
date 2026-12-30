@@ -2,6 +2,8 @@ import { SAFE_INLINE_TAGS, SAFE_VOID_TAGS } from './safeInlineTags'
 
 const SAFE_CLASS_NAME = /^[A-Za-z0-9_-]+$/
 const SAFE_LANG = /^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})*$/
+// Can't match `<`, so a match never contains a tag
+const CHARACTER_REFERENCE = /&(?:#\d+|#[xX][\da-fA-F]+|[A-Za-z][A-Za-z\d]*);/g
 
 function decodeSubtitleText (text) {
   if (text === null || text === undefined) {
@@ -15,7 +17,18 @@ function decodeSubtitleText (text) {
     .replace(/&amp;/g, '&')
 }
 
-function appendSubtitleTextPart (dom, text) {
+// Only use this on text that is already split from tags, so `&lt;b&gt;` stays text
+function decodeCharacterReferences (text) {
+  const dom = document.createElement('span')
+  return text.replace(CHARACTER_REFERENCE, (reference) => {
+    dom.innerHTML = reference
+    const decoded = dom.textContent
+    // A reference is at most 2 code units. Longer means an unknown name, such as `&notit;` read as `&not` + `it;`
+    return decoded.length > 2 ? reference : decoded
+  })
+}
+
+function appendSubtitleTextPart (dom, text, isVTT) {
   if (!text) {
     return
   }
@@ -26,7 +39,7 @@ function appendSubtitleTextPart (dom, text) {
       dom.appendChild(document.createElement('br'))
     }
     if (part) {
-      dom.appendChild(document.createTextNode(part))
+      dom.appendChild(document.createTextNode(isVTT ? decodeCharacterReferences(part) : part))
     }
   })
 }
@@ -130,7 +143,7 @@ function createSafeInlineElement (tag) {
   return dom
 }
 
-export function appendSubtitleText (dom, text) {
+export function appendSubtitleText (dom, text, isVTT = false) {
   const content = decodeSubtitleText(text)
   const stack = [{ dom, tagName: '' }]
   const tagReg = /<[^>]*>/g
@@ -138,18 +151,18 @@ export function appendSubtitleText (dom, text) {
   let match = tagReg.exec(content)
 
   while (match) {
-    appendSubtitleTextPart(stack[stack.length - 1].dom, content.slice(lastIndex, match.index))
+    appendSubtitleTextPart(stack[stack.length - 1].dom, content.slice(lastIndex, match.index), isVTT)
 
     const token = match[0]
     const tag = parseSafeTagToken(token)
     if (!tag) {
-      appendSubtitleTextPart(stack[stack.length - 1].dom, token)
+      appendSubtitleTextPart(stack[stack.length - 1].dom, token, isVTT)
     } else if (tag.closing) {
       const closeIndex = stack.map(item => item.tagName).lastIndexOf(tag.tagName)
       if (closeIndex > 0) {
         stack.length = closeIndex
       } else {
-        appendSubtitleTextPart(stack[stack.length - 1].dom, token)
+        appendSubtitleTextPart(stack[stack.length - 1].dom, token, isVTT)
       }
     } else if (tag.tagName === 'br') {
       stack[stack.length - 1].dom.appendChild(document.createElement('br'))
@@ -167,11 +180,11 @@ export function appendSubtitleText (dom, text) {
     match = tagReg.exec(content)
   }
 
-  appendSubtitleTextPart(stack[stack.length - 1].dom, content.slice(lastIndex))
+  appendSubtitleTextPart(stack[stack.length - 1].dom, content.slice(lastIndex), isVTT)
 }
 
-export function getSubtitleTextContent (text) {
+export function getSubtitleTextContent (text, isVTT = false) {
   const dom = document.createElement('span')
-  appendSubtitleText(dom, text)
+  appendSubtitleText(dom, text, isVTT)
   return dom.textContent || ''
 }
