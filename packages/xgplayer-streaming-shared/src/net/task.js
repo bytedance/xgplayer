@@ -5,6 +5,16 @@ import { createPublicPromise } from '../utils'
 import { Logger } from '../logger'
 import EventEmitter from 'eventemitter3'
 
+function getRequestDomain(url) {
+  try {
+    const base = globalThis.document?.baseURI || globalThis.location?.href
+    return new URL(url, base).hostname
+  } catch {
+    // A malformed URL must not prevent the original request error from reaching the caller.
+    return ''
+  }
+}
+
 export class Task extends EventEmitter {
   constructor (type, config) {
     super()
@@ -93,9 +103,12 @@ export class Task extends EventEmitter {
           this._logger.debug('[task request setTimeout],retry', this._retryCount, ',retry range,', rest.range)
           if (changeUrlRetry && this._useUrlIdx < backUrlList?.length - 1) {
             if (this._useUrlIdx < 0) {
-              const parsed = new URL(rest.url)
-              const domain = parsed.hostname
-              this._useUrlIdx = backUrlList.findIndex(item => item.indexOf(domain) >= 0)
+              const domain = getRequestDomain(rest.url)
+              if (domain) {
+                this._useUrlIdx = backUrlList.findIndex(
+                  (item) => item.indexOf(domain) >= 0
+                )
+              }
             }
             this._useUrlIdx++
             this._changeUrl = true
@@ -120,12 +133,11 @@ export class Task extends EventEmitter {
   }
 
   emitNetErrorEvent (url, retryType, error){
-    const parsed = new URL(url)
     this.emit('networkError', {
       timeout: this._loader.curTimeout,
       retryType,
       url: url,
-      domain: parsed.hostname,
+      domain: getRequestDomain(url),
       errCode: error?.response?.status || -1,
       message:error?.message,
       isTimeout:error?.isTimeout

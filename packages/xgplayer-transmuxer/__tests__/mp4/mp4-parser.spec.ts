@@ -126,6 +126,24 @@ describe('MP4Parser', () => {
     expect(parsed.codec).toBe('av01.2.08M.12')
   })
 
+  test('reads every parameter set of an avcC box', () => {
+    const parsed = MP4Parser.avcC(mp4Box('avcC', new Uint8Array([
+      0x01, 0x64, 0x00, 0x1f, 0xff,
+      0xe2, 0x00, 0x02, 0x67, 0x01, 0x00, 0x03, 0x67, 0x02, 0x03,
+      0x03, 0x00, 0x02, 0x68, 0x01, 0x00, 0x03, 0x68, 0x02, 0x03, 0x00, 0x02, 0x68, 0x04
+    ]))) as unknown as { sps: Uint8Array[]; pps: Uint8Array[] }
+
+    expect(parsed.sps.map(unit => Array.from(unit))).toEqual([
+      [0x67, 0x01],
+      [0x67, 0x02, 0x03]
+    ])
+    expect(parsed.pps.map(unit => Array.from(unit))).toEqual([
+      [0x68, 0x01],
+      [0x68, 0x02, 0x03],
+      [0x68, 0x04]
+    ])
+  })
+
   test.each([0, 1])('reads negative composition offsets of a version %i ctts box', version => {
     const parsed = MP4Parser.ctts(mp4Box('ctts', new Uint8Array([
       version, 0, 0, 0,
@@ -167,7 +185,6 @@ describe('MP4Parser', () => {
     expect(parsed.version).toBe(version)
     expect(parsed.samples.map(({ cts }) => cts)).toEqual(offsets)
   })
-
   test('falls back to zero for mp4a entries without sample rate data', () => {
     expect(getAudioSampleRate({
       type: 'mp4a',

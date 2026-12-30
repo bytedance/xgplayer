@@ -30,7 +30,7 @@ export class FMP4Demuxer {
       const lastRemainDataEnd = this.__lastRemainDataStart + this.__lastRemainData.byteLength
       // 如果遗留数据和新数据之间存在非包含关系的重叠，则需要合并，否则丢弃遗留数据
       // 如果遗留数据和新数据之间不存在重叠，需要丢弃遗留数据，保证后续的新数据可以连续的解析
-      const continuous = partDataStart <= lastRemainDataEnd && partDataStart > this.__lastRemainDataStart && partDataStart + partData.byteLength > lastRemainDataEnd
+      const continuous = partDataStart <= lastRemainDataEnd && partDataStart >= this.__lastRemainDataStart && partDataStart + partData.byteLength > lastRemainDataEnd
       if (continuous) {
         // data = 遗留数据 + 新数据，为了程序健壮性，即可能存在重复的range，需要subarray规避
         const noDuplicateData = partData.subarray(this.__lastRemainData.byteLength + this.__lastRemainDataStart - partDataStart)
@@ -66,6 +66,8 @@ export class FMP4Demuxer {
         const moof = MP4Parser.moof(moofBox)
         // 通过（trun.dataOffset + all samples的合并值）最大值计算得到下一个moof.start，也可以通过mdat box获取，此处为前者逻辑
         this.__nextMoofStart = moof.start + Math.max(...moof.traf.map(v => v.trun.samples.reduce((ret, w) => ret + w.size, v.trun.dataOffset || 0)))
+        // The moof is already known after seeking back
+        if (this.__loadedMoofWraps.some(({ start }) => start === moof.start)) return
         this.__loadedMoofWraps.push({
           start: moof.start,
           nextMoofStart: this.__nextMoofStart,
@@ -138,7 +140,8 @@ export class FMP4Demuxer {
     }
 
     // 保存未解析的数据，下次解析时合并使用
-    if (this.__lastRemainDataStart > dataStart && this.__lastRemainDataStart < data.byteLength + dataStart) {
+    // 数据全部解析完时，遗留数据为空，避免已解析的帧在下次解析时重复输出
+    if (this.__lastRemainDataStart > dataStart && this.__lastRemainDataStart <= data.byteLength + dataStart) {
       this.__lastRemainData = data.subarray(this.__lastRemainDataStart - dataStart)
     } else {
       this.__lastRemainData = data

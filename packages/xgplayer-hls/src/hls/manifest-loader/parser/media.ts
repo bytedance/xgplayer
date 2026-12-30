@@ -200,14 +200,15 @@ export function parseMediaPlaylist(
         break
       case 'DATERANGE':
         {
-          const attr: DateRangeAttributes = parseAttr(data || '')
-          const id = String(attr.ID)
+          const update = parseAttr(data || '')
+          const id = update.ID
           const dateRangeWithSameId = media.dateRanges[id]
-          attr._startDate = dateRangeWithSameId
-            ? dateRangeWithSameId._startDate
-            : toDate(attr['START-DATE'])
-          const endDate = dateRangeWithSameId?._endDate || toDate(attr.END_DATE)
-          if (Number.isFinite(endDate as unknown as number)) {
+          // A later tag can complete the range without repeating all its metadata.
+          const attr: DateRangeAttributes = { ...dateRangeWithSameId, ...update }
+          attr._startDate = dateRangeWithSameId?._startDate ?? toDate(attr['START-DATE'])
+          if (attr['END-DATE'] !== undefined) {
+            const endDate = dateRangeWithSameId?._endDate ?? toDate(attr['END-DATE'])
+            if (!Number.isFinite(endDate.getTime()) || endDate < attr._startDate) break
             attr._endDate = endDate
           }
           if (isValidDaterange(attr, dateRangeWithSameId) || media.skippedSegments) {
