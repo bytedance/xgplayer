@@ -398,10 +398,8 @@ function getSegments(
   }
 
   track.editListApplied = editListApplied
-  let curSyncSampleNum: number | undefined
-  if (memoryOpt) {
-    curSyncSampleNum = stssEntries?.shift()
-  }
+  // Sync sample numbers are sorted and 1-based. Keep the table reusable across passes.
+  let syncSampleIndex = 0
   stts.entries.forEach(({ count, delta }: { count: number; delta: number }) => {
     duration = delta // in timescale
     for (let i = 0; i < count; i++) {
@@ -434,11 +432,9 @@ function getSegments(
       }
       if (stssEntries) {
         if (memoryOpt) {
-          if (pos + 1 === curSyncSampleNum) {
+          if (pos + 1 === stssEntries[syncSampleIndex]) {
             frame.keyframe = true
-            // Because the stss table is arranged in strictly increasing order of sample number,
-            // Therefore use array.shift to get the next sync sample number
-            curSyncSampleNum = stssEntries.shift()
+            syncSampleIndex++
           }
         } else {
           frame.keyframe = keyframeMap[pos]
