@@ -182,7 +182,7 @@ export default class SubTitleParser {
 
   static parseASS (str) {
     const arr = str.split(/\r\n?|\n/)
-    const retData = []
+    const cues = []
     let i = 0
     const styles = []
     let mode = []
@@ -203,7 +203,7 @@ export default class SubTitleParser {
         const subTitle = SubTitleParser.parseASSItem(arr[i].replace(ASS_DIALOGUE, ''), mode, wrapStyle)
         if (!lastSubTitle || !(subTitle.start === lastSubTitle.start && subTitle.end === lastSubTitle.end)) {
           lastSubTitle = subTitle
-          appendCue(retData, lastSubTitle)
+          cues.push(lastSubTitle)
         } else {
           try {
             const { text, textTag, style } = lastSubTitle
@@ -217,8 +217,10 @@ export default class SubTitleParser {
       }
       i++
     }
+    // ASS dialogue can be out of order, but group and cue lookup assume chronological starts.
+    cues.sort((a, b) => a.start - b.start)
     return {
-      list: retData,
+      list: SubTitleParser.parseJson(cues),
       styles: []
     }
   }

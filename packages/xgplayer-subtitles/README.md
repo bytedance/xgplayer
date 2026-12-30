@@ -50,7 +50,8 @@ Each subtitle item can provide one of the following content sources:
 
 Text subtitles support WebVTT, SRT, and ASS. WebVTT and SRT timestamps use
 milliseconds, while ASS timestamps use centiseconds; all are converted to
-seconds for synchronization.
+seconds for synchronization. ASS dialogue is ordered by start time before
+playback. Cues with the same start time keep their file order.
 
 In ASS dialogue, `\N` forces a line break and `\h` inserts a non-breaking space.
 A soft break (`\n`) inserts a space unless the script's `WrapStyle` or a dialogue
