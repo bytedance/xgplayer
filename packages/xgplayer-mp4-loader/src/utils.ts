@@ -751,7 +751,9 @@ export function isNumber(n: unknown): n is number {
   return typeof n === 'number' && !Number.isNaN(n)
 }
 
-export function isSegmentsOk(segments: any): boolean {
+export function isSegmentsOk(
+  segments: Partial<TrackSegmentsResult> | null | undefined
+): boolean {
   if (!segments) {
     return false
   }
