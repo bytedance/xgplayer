@@ -126,6 +126,22 @@ function vttSource(text = 'Hello', withStyle = false) {
   ].join('\n')
 }
 
+test('finds earlier ASS dialogue listed after later cues and preserves equal-start order', async () => {
+  const stringContent = [
+    assSource('0:00:08.00', '0:00:10.00', 'Later'),
+    'Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,First',
+    'Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,Second'
+  ].join('\n')
+
+  const { list } = await loadText({ stringContent })
+  expect(findIndexByTime(2, list, -1)).toBe(0)
+  const cues = list[0].list
+  const visible = (time: number) => findCIndexByTime(time, cues, -1).map(index => cues[index].text)
+  expect(visible(2)).toEqual([['First'], ['Second']])
+  expect(visible(3)).toEqual([['First']])
+  expect(visible(9)).toEqual([['Later']])
+})
+
 describe('overlapping subtitle cues', () => {
   test.each([
     ['webvtt', 'WEBVTT\n\n00:00.000 --> 00:06.000\nLong\n\n00:01.000 --> 00:02.000\nShort'],
