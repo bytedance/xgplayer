@@ -1,6 +1,7 @@
 import Subtitle from '../src'
 import SubTitleParser from '../src/parser'
 import * as Util from '../src/utils'
+import { appendSubtitleText } from '../src/xss/safeInlineRenderer'
 
 describe('xgplayer-subtitles XSS handling', () => {
   test('encodes HTML metacharacters when parsing VTT subtitle text', () => {
@@ -177,11 +178,29 @@ describe('xgplayer-subtitles XSS handling', () => {
       ['&amp;lt;', '&lt;'],
       ['don&rsquo;t&hellip; &copy;', 'don\u2019t\u2026 \u00A9'],
       ['&#0;&#128;', '\uFFFD\u20AC'],
+      ['&#xD800;&#x110000;&#x81;', '\uFFFD\uFFFD\u0081'],
+      ['&Eacute;t&eacute; &yuml; &frac12;', '\u00C9t\u00E9 \u00FF \u00BD'],
+      ['&constructor; &toString;', '&constructor; &toString;'],
       ['R&D &unknown; &notit; AT&T;', 'R&D &unknown; &notit; AT&T;']
     ])('shows WebVTT text %s as %s', (text, expected) => {
       const root = renderFile(`WEBVTT\n\n00:01.000 --> 00:03.000\n${text}\n`)
 
       expect(root.textContent).toBe(expected)
+    })
+
+    test('decodes references without parsing HTML', () => {
+      const innerHTML = jest.spyOn(Element.prototype, 'innerHTML', 'set').mockImplementation(() => {
+        throw new TypeError('This document requires \'TrustedHTML\' assignment.')
+      })
+      try {
+        const dom = document.createElement('div')
+        appendSubtitleText(dom, 'Tom &amp;amp; <b>Jerry&amp;hellip;</b>', true)
+
+        expect(dom.textContent).toBe('Tom & Jerry\u2026')
+        expect(innerHTML).not.toHaveBeenCalled()
+      } finally {
+        innerHTML.mockRestore()
+      }
     })
 
     test('decodes references when words appear one by one', () => {

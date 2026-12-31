@@ -1,9 +1,8 @@
+import { decodeCharacterReferences } from './characterReferences'
 import { SAFE_INLINE_TAGS, SAFE_VOID_TAGS } from './safeInlineTags'
 
 const SAFE_CLASS_NAME = /^[A-Za-z0-9_-]+$/
 const SAFE_LANG = /^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})*$/
-// Can't match `<`, so a match never contains a tag
-const CHARACTER_REFERENCE = /&(?:#\d+|#[xX][\da-fA-F]+|[A-Za-z][A-Za-z\d]*);/g
 
 function decodeSubtitleText (text) {
   if (text === null || text === undefined) {
@@ -15,17 +14,6 @@ function decodeSubtitleText (text) {
     .replace(/&quot;/g, '"')
     .replace(/&#39;|&apos;/g, '\'')
     .replace(/&amp;/g, '&')
-}
-
-// Only use this on text that is already split from tags, so `&lt;b&gt;` stays text
-function decodeCharacterReferences (text) {
-  const dom = document.createElement('span')
-  return text.replace(CHARACTER_REFERENCE, (reference) => {
-    dom.innerHTML = reference
-    const decoded = dom.textContent
-    // A reference is at most 2 code units. Longer means an unknown name, such as `&notit;` read as `&not` + `it;`
-    return decoded.length > 2 ? reference : decoded
-  })
 }
 
 function appendSubtitleTextPart (dom, text, isVTT) {
