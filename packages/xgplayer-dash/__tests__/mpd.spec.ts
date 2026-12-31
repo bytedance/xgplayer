@@ -262,3 +262,74 @@ describe('util.durationConvert', () => {
     expect(durationConvert('PT1H5S')).toBe(3605)
   })
 })
+
+describe('MPD root-relative segments', () => {
+  beforeEach(() => {
+    xhrMock.mockReset()
+  })
+
+  const cases = [
+    ['https://example.com/vod/manifest.mpd', '', 'https://example.com/segments/v1'],
+    [
+      'https://example.com/vod/manifest.mpd',
+      '<BaseURL>https://cdn.example.com:8443/a/b/</BaseURL>',
+      'https://cdn.example.com:8443/segments/v1'
+    ],
+    ['/vod/nested/manifest.mpd', '', '/segments/v1'],
+    ['vod/manifest.mpd', '', '/segments/v1'],
+    [
+      '//cdn.example.com/vod/manifest.mpd',
+      '',
+      '//cdn.example.com/segments/v1'
+    ],
+    [
+      'https://example.com/vod/manifest.mpd',
+      '<BaseURL>//cdn.example.com/a/</BaseURL>',
+      'https://cdn.example.com/segments/v1'
+    ]
+  ]
+
+  describe.each(['SegmentTemplate', 'SegmentList'])('%s', (kind) => {
+    test.each(cases)('resolves segments of %s %s', async (url, base, expected) => {
+      const segments =
+        kind === 'SegmentTemplate'
+          ? '<SegmentTemplate timescale="1" duration="2" initialization="/segments/$RepresentationID$-init.m4s" media="/segments/$RepresentationID$-$Number$.m4s" />'
+          : '<SegmentList timescale="1" duration="2"><Initialization sourceURL="/segments/$RepresentationID$-init.m4s" /><SegmentURL media="/segments/$RepresentationID$-1.m4s" /></SegmentList>'
+      xhrMock.mockResolvedValue({
+        responseText: `<MPD type="static" mediaPresentationDuration="PT2S">
+          <Period>
+            <AdaptationSet mimeType="video/mp4">
+              <Representation id="v1" bandwidth="1200000" codecs="avc1.4D401E">
+                ${base}
+                ${segments}
+              </Representation>
+            </AdaptationSet>
+          </Period>
+        </MPD>`
+      })
+      const mpd = new MPD(url)
+      await waitForReady(mpd)
+      const video = mpd.mediaList.video[0] as ParsedDashTrack
+      expect(video.initSegment).toBe(expected + '-init.m4s')
+      expect(video.mediaSegments.map((item) => item.url)).toEqual([expected + '-1.m4s'])
+    })
+  })
+
+  test('keeps protocol-relative segment URLs', async () => {
+    xhrMock.mockResolvedValue({
+      responseText: `<MPD type="static" mediaPresentationDuration="PT2S">
+        <Period>
+          <AdaptationSet mimeType="video/mp4">
+            <SegmentTemplate timescale="1" duration="2" initialization="//cdn.example.com/init.m4s" media="//cdn.example.com/1.m4s" />
+            <Representation id="v1" bandwidth="1200000" codecs="avc1.4D401E" />
+          </AdaptationSet>
+        </Period>
+      </MPD>`
+    })
+    const mpd = new MPD('https://example.com/vod/manifest.mpd')
+    await waitForReady(mpd)
+    const video = mpd.mediaList.video[0] as ParsedDashTrack
+    expect(video.initSegment).toBe('//cdn.example.com/init.m4s')
+    expect(video.mediaSegments.map((item) => item.url)).toEqual(['//cdn.example.com/1.m4s'])
+  })
+})
