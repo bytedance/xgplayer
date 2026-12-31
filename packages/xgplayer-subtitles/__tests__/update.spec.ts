@@ -18,6 +18,31 @@ function createTrack(longCue = 1, end = 3) {
 }
 
 describe('on-demand subtitle updates', () => {
+  test('keeps inline WebVTT timestamps out of the displayed text', async () => {
+    const root = document.createElement('div')
+    const stringContent = [
+      'WEBVTT',
+      '',
+      '00:01.000 --> 00:04.000',
+      'Ready, <00:02.000><i>set</i>, <00:00:03.000>go!',
+      'Example: &lt;00:02.000&gt;'
+    ].join('\n')
+    const track = { id: 'en', language: 'en' }
+    const subtitle = new Subtitle({
+      player: { root, currentTime: 2.5 },
+      subTitles: [{ ...track, stringContent }]
+    })
+
+    await subtitle.switch(track)
+
+    const lines = root.querySelectorAll('xg-text-track-span')
+    expect(Array.from(lines, line => line.textContent)).toEqual([
+      'Ready, set, go!',
+      'Example: <00:02.000>'
+    ])
+    expect(root.querySelector('i')?.textContent).toBe('set')
+  })
+
   test.each(['id', 'language'])('keeps the latest selection when switching by %s alone', async key => {
     const subtitle = new Subtitle({
       subTitles: [

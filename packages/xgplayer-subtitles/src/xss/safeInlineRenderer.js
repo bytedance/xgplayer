@@ -3,6 +3,7 @@ import { SAFE_INLINE_TAGS, SAFE_VOID_TAGS } from './safeInlineTags'
 
 const SAFE_CLASS_NAME = /^[A-Za-z0-9_-]+$/
 const SAFE_LANG = /^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})*$/
+const VTT_CUE_TIMESTAMP = /^<(?:\d{2,}:)?[0-5]\d:[0-5]\d\.\d{3}>$/
 
 function decodeSubtitleText (text) {
   if (text === null || text === undefined) {
@@ -144,7 +145,9 @@ export function appendSubtitleText (dom, text, isVTT = false) {
     const token = match[0]
     const tag = parseSafeTagToken(token)
     if (!tag) {
-      appendSubtitleTextPart(stack[stack.length - 1].dom, token, isVTT)
+      if (!isVTT || !VTT_CUE_TIMESTAMP.test(token)) {
+        appendSubtitleTextPart(stack[stack.length - 1].dom, token, isVTT)
+      }
     } else if (tag.closing) {
       const closeIndex = stack.map(item => item.tagName).lastIndexOf(tag.tagName)
       if (closeIndex > 0) {
