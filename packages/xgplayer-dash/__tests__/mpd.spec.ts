@@ -63,6 +63,33 @@ describe('MPD SegmentList parsing', () => {
     ])
   })
 
+  test('resolves root-relative SegmentList URLs on the representation host', async () => {
+    xhrMock.mockResolvedValue({
+      responseText: `<MPD type="static" mediaPresentationDuration="PT4S">
+        <Period>
+          <AdaptationSet mimeType="video/mp4">
+            <Representation id="v1" bandwidth="1000" codecs="avc1.4d401e">
+              <BaseURL>https://cdn.example.com:8443/video/</BaseURL>
+              <SegmentList timescale="1" duration="2">
+                <Initialization sourceURL="/segments/init-$RepresentationID$.mp4" />
+                <SegmentURL media="/segments/1.m4s?token=abc" />
+                <SegmentURL media="//backup.example.com/2.m4s" />
+              </SegmentList>
+            </Representation>
+          </AdaptationSet>
+        </Period>
+      </MPD>`
+    })
+    const mpd = new MPD('https://example.com/live/manifest.mpd')
+    await waitForReady(mpd)
+    const video = mpd.mediaList.video[0] as ParsedDashTrack
+    expect(video.initSegment).toBe('https://cdn.example.com:8443/segments/init-v1.mp4')
+    expect(video.mediaSegments.map((item) => item.url)).toEqual([
+      'https://cdn.example.com:8443/segments/1.m4s?token=abc',
+      '//backup.example.com/2.m4s'
+    ])
+  })
+
   test('falls back to the representation base URL for byte-range SegmentLists', async () => {
     xhrMock.mockResolvedValue({
       responseText: `<?xml version="1.0" encoding="UTF-8"?>
@@ -165,6 +192,14 @@ describe('MPD SegmentTemplate parsing', () => {
       'timescale="1" duration="6" startNumber="1" initialization="init.m4s" media="https://cdn.example.com/$RepresentationID$-$Number$.m4s"'
     )
     expect(media).toEqual(['https://cdn.example.com/v1-1.m4s'])
+  })
+
+  test('resolves root-relative segment templates against the manifest origin', async () => {
+    const { init, media } = await parseTemplate(
+      'timescale="1" duration="6" startNumber="1" initialization="/segments/init.m4s" media="/segments/$RepresentationID$-$Number$.m4s"'
+    )
+    expect(init).toBe('https://example.com/segments/init.m4s')
+    expect(media).toEqual(['https://example.com/segments/v1-1.m4s'])
   })
 
   test('uses 1 for a missing startNumber or timescale', async () => {
