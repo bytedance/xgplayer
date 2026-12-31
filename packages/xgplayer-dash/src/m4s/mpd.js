@@ -71,7 +71,14 @@ function resolveSegmentURL (baseURL, segmentURL, representation, number) {
     return baseURL
   }
   const path = fillTemplate(segmentURL, representation, number)
-  return /^(https?:)?\/\//.test(path) ? path : baseURL + path
+  if (/^(https?:)?\/\//.test(path)) {
+    return path
+  }
+  if (path.startsWith('/')) {
+    const origin = baseURL.match(/^(?:https?:)?\/\/[^/?#]*/i)
+    return (origin ? origin[0] : '') + path
+  }
+  return baseURL + path
 }
 
 class MPD extends EventEmitter {
