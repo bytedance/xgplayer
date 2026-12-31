@@ -72,6 +72,22 @@ function createSyntheticMoov ({
   return { trak }
 }
 
+describe('moovToSegments sync samples', () => {
+  test.each([true, false])(
+    'can regroup the same track after a memory-optimized pass (memoryOpt=%s)',
+    (memoryOpt) => {
+      const track = { videoFrameCount: 100, videoGopSize: 10 }
+      const moov = createSyntheticMoov(track)
+      const options = { segmentDuration: 2, fixEditListOffset: false, memoryOpt }
+      const expected = moovToSegments(createSyntheticMoov(track), options)
+      expect(expected!.videoSegments.length).toBeGreaterThan(1)
+
+      moovToSegments(moov, { ...options, segmentDuration: 1, memoryOpt: true })
+      expect(moovToSegments(moov, options)).toEqual(expected)
+    }
+  )
+})
+
 describe('moovToSegments audio grouping and tail merging', () => {
   test('keeps legacy tail audio split when enableSeekEndFix is disabled by default', () => {
     // Video: 4.000s (2 GOPs of 2s each); Audio: 178 * 1024 / 44100 ≈ 4.133s (+133ms tail)

@@ -32,6 +32,7 @@ const GROUP_SIZE = 50
 const ASS_FORMAT = /^Format:\s/
 const ASS_STYLE = /^Style:\s/
 const ASS_DIALOGUE = /^Dialogue:\s/
+const ASS_WRAP_STYLE = /^WrapStyle:\s*([0-3])\s*$/i
 // const ASS_EVENTS = /^\[Events\]:\s/
 
 const MillSecondsSplitReg = /^([0-5]?\d)[.,](\d{1,3})$/
@@ -136,7 +137,7 @@ export default class SubTitleParser {
     }
   }
 
-  static parseASSItem (str = '', mode = []) {
+  static parseASSItem (str = '', mode = [], wrapStyle = 0) {
     const values = str.split(',')
     const item = {}
     let text = ''
@@ -147,7 +148,15 @@ export default class SubTitleParser {
       } else {
         text = values[values.length - 1] + ''
       }
-      text = text.replace(/\{[^}]*\}/g, '').replace(/\\n+/g, '')
+      // ASS soft breaks are spaces except in wrap mode 2. The renderer
+      // already handles hard breaks (\N) without injecting HTML.
+      text = text.replace(/\{[^}]*\}|\\[nh]/g, token => {
+        if (token === '\\h') return '\u00a0'
+        if (token === '\\n') return wrapStyle === 2 ? '\\N' : ' '
+        const override = /\\q([0-3])/.exec(token)
+        if (override) wrapStyle = Number(override[1])
+        return ''
+      })
       text = htmlEncodeAll(text)
       values[mode.length - 1] = text
       mode.map((key, index) => {
@@ -177,9 +186,13 @@ export default class SubTitleParser {
     let i = 0
     const styles = []
     let mode = []
+    let wrapStyle = 0
     let lastSubTitle = null
     while (i < arr.length) {
-      if (ASS_FORMAT.test(arr[i])) {
+      const wrap = ASS_WRAP_STYLE.exec(arr[i])
+      if (wrap) {
+        wrapStyle = Number(wrap[1])
+      } else if (ASS_FORMAT.test(arr[i])) {
         mode = arr[i].replace(ASS_FORMAT, '').replace(/\s+/g, '').split(',')
         mode = mode.map(item => {
           return item.toLocaleLowerCase()
@@ -187,7 +200,7 @@ export default class SubTitleParser {
       } else if (ASS_STYLE.test(arr[i])) {
         styles.push(arr[i].replace(ASS_STYLE, '').replace(/\s+/g, ''))
       } else if (ASS_DIALOGUE.test(arr[i])) {
-        const subTitle = SubTitleParser.parseASSItem(arr[i].replace(ASS_DIALOGUE, ''), mode)
+        const subTitle = SubTitleParser.parseASSItem(arr[i].replace(ASS_DIALOGUE, ''), mode, wrapStyle)
         if (!lastSubTitle || !(subTitle.start === lastSubTitle.start && subTitle.end === lastSubTitle.end)) {
           lastSubTitle = subTitle
           appendCue(retData, lastSubTitle)

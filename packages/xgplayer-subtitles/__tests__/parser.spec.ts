@@ -24,6 +24,32 @@ function assSource(start: string, end: string, text = 'Hello') {
   ].join('\n')
 }
 
+describe('ASS whitespace', () => {
+  test.each([
+    ['one\\nnext, three', 'one next, three'],
+    ['one\\htwo', 'one\u00a0two'],
+    ['{\\q2}one\\nnext', 'one\\Nnext'],
+    ['one\\Nnext', 'one\\Nnext']
+  ])('preserves word boundaries in %s', (source, expected) => {
+    const { list } = SubTitleParser.parseASS(assSource('0:00:01.00', '0:00:02.00', source))
+
+    expect(list[0].list[0].text).toEqual([expected])
+  })
+
+  test('uses script wrapping for soft breaks unless the dialogue overrides it', async () => {
+    const source = assSource('0:00:01.00', '0:00:02.00', 'one\\nnext').replace('[Events]', 'WrapStyle: 2\n[Events]')
+    const track = await loadText({
+      stringContent: source + '\nDialogue: 0,0:00:02.00,0:00:03.00,Default,,0,0,0,,{\\q0}two\\nnext'
+    })
+    const subtitle = new Subtitle({ subTitles: [] })
+    subtitle.innerRoot = document.createElement('div')
+    subtitle.__render(track.list[0].list)
+
+    expect(subtitle.innerRoot.children[0].innerHTML).toBe('one<br>next')
+    expect(subtitle.innerRoot.children[1].textContent).toBe('two next')
+  })
+})
+
 describe('subtitle timestamp precision', () => {
   test.each([
     ['0:00:00.01', '0:00:00.09', 0.01, 0.09],

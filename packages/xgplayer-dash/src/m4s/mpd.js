@@ -37,6 +37,15 @@ function toNode (value) {
   return value
 }
 
+function resolveBaseURL (baseURL, node) {
+  const item = toNode(node.BaseURL)
+  if (!item) {
+    return baseURL
+  }
+  // a BaseURL with attributes, such as serviceLocation, is an object
+  return new URL(item.__text || item, new URL(baseURL, window.location.href)).href
+}
+
 function parseRange (value) {
   if (!value || typeof value !== 'string') {
     return null
@@ -48,14 +57,21 @@ function parseRange (value) {
   return range
 }
 
-function resolveSegmentURL (baseURL, segmentURL, repId) {
+function fillTemplate (template, representation, number) {
+  return template.replace(/\$(?:(RepresentationID|Bandwidth|Number)(?:%0(\d+)d)?)?\$/g, (match, name, width) => {
+    if (!name) return '$'
+    const value = { RepresentationID: representation.id, Bandwidth: representation.bandwidth, Number: number }[name]
+    if (value === undefined) return match
+    return width ? util.padStart(value, width, 0) : value
+  })
+}
+
+function resolveSegmentURL (baseURL, segmentURL, representation, number) {
   if (!segmentURL) {
     return baseURL
   }
-  if (/^(https?:)?\/\//.test(segmentURL)) {
-    return segmentURL
-  }
-  return baseURL + segmentURL.replace('$RepresentationID$', repId)
+  const path = fillTemplate(segmentURL, representation, number)
+  return /^(https?:)?\/\//.test(path) ? path : baseURL + path
 }
 
 class MPD extends EventEmitter {
@@ -96,15 +112,14 @@ class MPD extends EventEmitter {
           if (result.mediaPresentationDuration) {
             self.duration = util.durationConvert(result.mediaPresentationDuration)
           }
-          let MpdBaseURL = ''
-          if (result.BaseURL) {
-            MpdBaseURL = result.BaseURL[0]
-          }
+          const manifestDir = url.split(/[?#]/)[0].replace(/[^/]*$/, '')
+          const mpdBaseURL = resolveBaseURL(manifestDir, result)
           const Period = result.Period[0]
           if (!self.duration && Period && Period.duration) {
             self.duration = util.durationConvert(Period.duration)
           }
           meta.duration = self.duration
+          const periodBaseURL = resolveBaseURL(mpdBaseURL, Period)
           Period.AdaptationSet.forEach((asItem, asIndex) => {
             let mimeType = 'video/mp4'
             let codecs = 'avc1.64001E'
@@ -134,6 +149,7 @@ class MPD extends EventEmitter {
                 bandwidth = parseFloat(asItem.bandwidth)
               }
             }
+            const asBaseURL = resolveBaseURL(periodBaseURL, asItem)
             asItem.Representation.forEach((rItem, rIndex) => {
               if (repID.indexOf(rItem.id) > -1) {
                 rItem.id = (parseInt(repID[repID.length - 1]) + 1).toString()
@@ -144,7 +160,7 @@ class MPD extends EventEmitter {
               const mediaSegments = []
               let timescale = 0
               let duration = 0
-              let baseURL = url.slice(0, url.lastIndexOf('/') + 1) + MpdBaseURL
+              const baseURL = resolveBaseURL(asBaseURL, rItem)
               if (rItem.mimeType) {
                 mimeType = rItem.mimeType
               }
@@ -190,9 +206,6 @@ class MPD extends EventEmitter {
                   bandwidth = parseFloat(rItem.bandwidth)
                 }
               }
-              if (rItem.BaseURL && rItem.BaseURL.length > 0) {
-                baseURL += rItem.BaseURL[0]
-              }
               let ST
               if (asItem.SegmentTemplate && asItem.SegmentTemplate.length > 0) {
                 ST = asItem.SegmentTemplate[0]
@@ -213,10 +226,10 @@ class MPD extends EventEmitter {
               }
               if (ST) {
                 initSegment = ST.initialization
-                timescale = parseFloat(ST.timescale)
+                timescale = parseFloat(ST.timescale || 1)
                 duration = parseFloat(ST.duration)
                 let segmentDuration = duration / timescale
-                const start = parseInt(ST.startNumber)
+                const start = parseInt(ST.startNumber || 1)
                 const end = start + Math.ceil(self.duration / segmentDuration) - 1
                 for (let i = start; i <= end; i++) {
                   const startTime = segmentDuration * (i - start)
@@ -229,7 +242,7 @@ class MPD extends EventEmitter {
                     idx: i,
                     start: startTime,
                     end: endTime,
-                    url: baseURL + ST.media.replace('$RepresentationID$', rItem.id).replace('$Number%04d$', util.preFixInterge(i, 4)),
+                    url: resolveSegmentURL(baseURL, ST.media, rItem, i),
                     downloaded: false,
                     segmentDuration
                   })
@@ -255,7 +268,7 @@ class MPD extends EventEmitter {
                     idx: index + 1,
                     start: startTime,
                     end: endTime,
-                    url: resolveSegmentURL(baseURL, item.media, rItem.id),
+                    url: resolveSegmentURL(baseURL, item.media, rItem),
                     range: mediaRange,
                     downloaded: false,
                     segmentDuration
@@ -266,7 +279,7 @@ class MPD extends EventEmitter {
                 self.mediaList.video.push({
                   id: rItem.id,
                   baseURL,
-                  initSegment: resolveSegmentURL(baseURL, initSegment, rItem.id),
+                  initSegment: resolveSegmentURL(baseURL, initSegment, rItem),
                   initSegmentRange,
                   inited: false,
                   mediaSegments,
@@ -288,7 +301,7 @@ class MPD extends EventEmitter {
                 self.mediaList.audio.push({
                   id: rItem.id,
                   baseURL,
-                  initSegment: resolveSegmentURL(baseURL, initSegment, rItem.id),
+                  initSegment: resolveSegmentURL(baseURL, initSegment, rItem),
                   initSegmentRange,
                   inited: false,
                   mediaSegments,

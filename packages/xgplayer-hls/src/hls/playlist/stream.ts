@@ -104,11 +104,19 @@ export class Stream {
   }
 
   clearOldSegment(startTime: number, pointer: number): number {
-    if (this.currentAudioStream) {
-      this._clearSegments(startTime, pointer)
-    }
+    // The first segment may still be loading while the pointer is -1.
+    if (pointer <= 0) return pointer
 
-    return this._clearSegments(startTime, pointer)
+    const firstKept = this.segments.findIndex((seg) => seg.end >= startTime)
+    if (firstKept <= 0) return pointer
+
+    // Both tracks and the playback pointer must move by the same amount.
+    const removed = Math.min(firstKept, pointer)
+    this.segments = this.segments.slice(removed)
+    if (this.currentAudioStream) {
+      this.currentAudioStream.segments = this.currentAudioStream.segments.slice(removed)
+    }
+    return pointer - removed
   }
 
   getAudioSegment(seg: MediaSegment): MediaSegment | undefined {
@@ -254,31 +262,6 @@ export class Stream {
     )
 
     return playlist
-  }
-
-  private _clearSegments(startTime: number, pointer: number): number {
-    let sliceStart = 0
-    const segments = this.segments
-    for (let i = 0, l = segments.length; i < l; i++) {
-      if (segments[i].end >= startTime) {
-        sliceStart = i
-        break
-      }
-    }
-
-    if (sliceStart > pointer) {
-      sliceStart = pointer
-    }
-
-    if (sliceStart) {
-      this.segments = this.segments.slice(sliceStart)
-      if (this.currentAudioStream) {
-        this.currentAudioStream.segments =
-          this.currentAudioStream.segments.slice(sliceStart)
-      }
-    }
-
-    return pointer - sliceStart
   }
 
   private _updateSegments(
