@@ -94,3 +94,4 @@ fixtures/*/*
 *.pem
 
 examples/
+.claude/settings.local.json
