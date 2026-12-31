@@ -178,6 +178,79 @@ describe('MPD SegmentTemplate parsing', () => {
   })
 })
 
+describe('MPD BaseURL', () => {
+  beforeEach(() => {
+    xhrMock.mockReset()
+  })
+
+  const parseBase = async (
+    { mpd = '', period = '', set = '', representation = '' },
+    url = 'https://example.com/vod/manifest.mpd'
+  ) => {
+    xhrMock.mockResolvedValue({
+      responseText: `<?xml version="1.0" encoding="UTF-8"?>
+        <MPD type="static" mediaPresentationDuration="PT2S">
+          ${mpd}
+          <Period>
+            ${period}
+            <AdaptationSet mimeType="video/mp4">
+              ${set}
+              <Representation id="v1" bandwidth="1000" codecs="avc1.4D401E">
+                ${representation}
+                <SegmentTemplate timescale="1" duration="2" startNumber="1" initialization="init.mp4" media="$Number%04d$.m4s" />
+              </Representation>
+            </AdaptationSet>
+          </Period>
+        </MPD>`
+    })
+    const parsed = new MPD(url)
+    await waitForReady(parsed)
+    const video = parsed.mediaList.video[0] as ParsedDashTrack
+    expect(video.initSegment.replace('init.mp4', '0001.m4s')).toBe(video.mediaSegments[0].url)
+    return video.initSegment
+  }
+
+  test('uses an absolute BaseURL as it is', async () => {
+    const cdn = '<BaseURL>https://cdn.example.com/a/</BaseURL>'
+    expect(await parseBase({ mpd: cdn })).toBe('https://cdn.example.com/a/init.mp4')
+    expect(await parseBase({ representation: cdn })).toBe('https://cdn.example.com/a/init.mp4')
+  })
+
+  test('resolves the BaseURL of each level against the one above', async () => {
+    expect(
+      await parseBase({
+        mpd: '<BaseURL>https://cdn.example.com/a/</BaseURL>',
+        period: '<BaseURL>p1/</BaseURL>',
+        set: '<BaseURL>video/</BaseURL>',
+        representation: '<BaseURL>../hd/</BaseURL>'
+      })
+    ).toBe('https://cdn.example.com/a/p1/hd/init.mp4')
+    expect(await parseBase({ mpd: '<BaseURL>/root/</BaseURL>' })).toBe(
+      'https://example.com/root/init.mp4'
+    )
+  })
+
+  test('reads a BaseURL with attributes', async () => {
+    expect(
+      await parseBase({ mpd: '<BaseURL serviceLocation="b">https://b.example.com/</BaseURL>' })
+    ).toBe('https://b.example.com/init.mp4')
+  })
+
+  test('reads a manifest that is a blob URL', async () => {
+    const blob = 'blob:https://example.com/5e0c0f6a'
+    expect(await parseBase({ mpd: '<BaseURL>https://cdn.example.com/a/</BaseURL>' }, blob)).toBe(
+      'https://cdn.example.com/a/init.mp4'
+    )
+    await parseBase({}, blob)
+  })
+
+  test('ignores slashes in the query of the manifest URL', async () => {
+    expect(await parseBase({}, 'https://example.com/vod/manifest.mpd?sign=a/b')).toBe(
+      'https://example.com/vod/init.mp4'
+    )
+  })
+})
+
 describe('util.durationConvert', () => {
   test('converts ISO 8601 durations with any combination of H, M and S', () => {
     expect(durationConvert('PT1H2M3.5S')).toBe(3723.5)
