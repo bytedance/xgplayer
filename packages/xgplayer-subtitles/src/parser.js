@@ -114,11 +114,15 @@ export default class SubTitleParser {
    * @returns
    */
   static parseJson (list) {
-    const ret = []
-    for (let i = 0; i < list.length; i++) {
-      appendCue(ret, list[i])
+    // Lookup stops at the first future cue. Only copy unsorted input, since JSON tracks can be caller-owned.
+    const cues = list.some((cue, i) => i > 0 && cue.start < list[i - 1].start)
+      ? list.slice().sort((a, b) => a.start - b.start)
+      : list
+    const groups = []
+    for (const cue of cues) {
+      appendCue(groups, cue)
     }
-    return ret
+    return groups
   }
 
   static parse (str, fun) {
@@ -217,8 +221,6 @@ export default class SubTitleParser {
       }
       i++
     }
-    // ASS dialogue can be out of order, but group and cue lookup assume chronological starts.
-    cues.sort((a, b) => a.start - b.start)
     return {
       list: SubTitleParser.parseJson(cues),
       styles: []
@@ -246,7 +248,7 @@ export default class SubTitleParser {
     const isWebVTT = VTT_CHECK.test(str)
     str = str.replace(VTT_CHECK, '')
     const arr = str.split(/\r\n?|\n/)
-    const retData = []
+    const cues = []
     let i = 0
     let lastSubTitle = null
     // let lastTime = null
@@ -305,7 +307,7 @@ export default class SubTitleParser {
             lastSubTitle = subTitle
             lastSubTitle.text = []
             lastSubTitle.textTag = []
-            appendCue(retData, lastSubTitle)
+            cues.push(lastSubTitle)
           }
         } else {
           if (lastSubTitle) {
@@ -344,7 +346,7 @@ export default class SubTitleParser {
       continue
     }
     return {
-      list: retData,
+      list: SubTitleParser.parseJson(cues),
       styles: styles
     }
   }
