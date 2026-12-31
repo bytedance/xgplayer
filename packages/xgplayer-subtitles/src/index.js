@@ -341,7 +341,7 @@ export default class Subtitle extends EventEmitter {
       } else {
         let nextSubtitle = null
         // 语言不同移除当前字幕
-        this.__removeByTime(this._curTexts, 0)
+        this.__removeByTime(this._curTexts)
         for (let i = 0; i < this.textTrack.length; i++) {
           if (Util.checkSubtitle(subtitle, this.textTrack[i])) {
             nextSubtitle = this.textTrack[i]
@@ -668,7 +668,13 @@ export default class Subtitle extends EventEmitter {
    * @returns
    */
   _liveUpdate (currentTime) {
-    if (!this.currentText || !this.currentText.list || !this.currentText.list.length) {
+    if (!this.currentText || !this.currentText.list) {
+      return
+    }
+    // A consumed cue can still be on screen after the last group leaves the queue.
+    const previousCount = this._curTexts.length
+    this.__removeByTime(this._curTexts, currentTime)
+    if (!this.currentText.list.length && previousCount === this._curTexts.length) {
       return
     }
     let _cids = []
@@ -676,12 +682,11 @@ export default class Subtitle extends EventEmitter {
     if (_gid > -1) {
       _cids = Util.findCIndexByTime(currentTime, this.currentText.list[_gid].list, this._cid)
     }
-    this.__removeByTime(this._curTexts, currentTime)
-    this._log('_liveUpdate',currentTime, _gid, _cids, this.currentText.list[0].list[0].start, this.currentText.list[0].list[0].end)
+    this._log('_liveUpdate', currentTime, _gid, _cids)
     if (_cids.length > 0) {
       const ret = Util.getItemsByIndex(this.currentText.list, _gid, _cids)
       const _len = this._curTexts.length
-      const _si = _len > 0 ? this._curTexts[_len - 1].index : 0
+      const _si = _len > 0 ? this._curTexts[_len - 1].index + 1 : 0
       ret.forEach((item, i) => {
         item.index = i + _si
         this._curTexts.push(item)
@@ -988,21 +993,21 @@ export default class Subtitle extends EventEmitter {
   /**
    * @description 过期字幕移除
    * @param {Array} list 当前的列表
-   * @param {number} time 需要移除的时间点
+   * @param {number} [time] 移除结束时间不晚于此时间点的字幕，省略时清空全部字幕
    * @returns
    */
   __removeByTime (list, time) {
     const ids = []
-    for (let i = 0; i < list.length; i++) {
-      if (!time || list[i].end < time) {
-        ids.push(i)
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (time === undefined || list[i].end <= time) {
+        ids.push(list[i].index)
+        list.splice(i, 1)
       }
     }
     if (ids.length === 0) {
       return
     }
-    list.splice(ids[0], ids.length)
-    this.config.domRender && this.__remove (ids)
+    this.config.domRender && this.__remove(ids)
   }
 
   /**
