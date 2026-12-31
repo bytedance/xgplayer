@@ -3,7 +3,9 @@ import Subtitle from '../src/index'
 import { __loadText, findCIndexByTime, findIndexByTime } from '../src/utils'
 
 const loadText = __loadText as (
-  textTrack: { stringContent: string },
+  textTrack:
+    | { stringContent: string }
+    | { json: Array<{ start: number; end: number; text: string[] }> },
   type?: string
 ) => Promise<{
   format: string
@@ -166,6 +168,43 @@ test('finds earlier ASS dialogue listed after later cues and preserves equal-sta
   expect(visible(2)).toEqual([['First'], ['Second']])
   expect(visible(3)).toEqual([['First']])
   expect(visible(9)).toEqual([['Later']])
+})
+
+describe('subtitle lookup with out-of-order cues', () => {
+  test('orders JSON cues across groups without reordering the input or ties', async () => {
+    const later = Array.from({ length: 60 }, (_, i) => ({
+      start: 10 + i,
+      end: 11 + i,
+      text: [String(i)]
+    }))
+    const first = { start: 1, end: 4, text: ['First'] }
+    const second = { start: 1, end: 3, text: ['Second'] }
+    const json = [...later, first, second]
+    const { list } = await loadText({ json })
+
+    expect(findIndexByTime(2, list, -1)).toBe(0)
+    expect(findCIndexByTime(2, list[0].list, -1)).toEqual([0, 1])
+    expect(list[0].list.slice(0, 2)).toEqual([first, second])
+    expect(json).toEqual([...later, first, second])
+  })
+
+  test.each([
+    [
+      'srt',
+      '1\n00:00:04,000 --> 00:00:05,000\nLater\n\n2\n00:00:01,000 --> 00:00:03,000\nEarlier'
+    ],
+    [
+      'webvtt',
+      'WEBVTT\n\n00:04.000 --> 00:05.000\nLater\n\n00:01.000 --> 00:03.000\nEarlier'
+    ]
+  ])('finds earlier %s text after a later cue', async (_, stringContent) => {
+    const { list } = await loadText({ stringContent })
+
+    expect(findIndexByTime(2, list, -1)).toBe(0)
+    expect(findCIndexByTime(2, list[0].list, -1)).toEqual([0])
+    expect(list[0].list[0].text).toEqual(['Earlier'])
+    expect(findCIndexByTime(4, list[0].list, 0)).toEqual([1])
+  })
 })
 
 describe('overlapping subtitle cues', () => {
