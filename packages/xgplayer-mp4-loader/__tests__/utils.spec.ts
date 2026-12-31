@@ -7,7 +7,9 @@ function createSyntheticMoov ({
   audioFrameCount = 178,
   audioSampleRate = 44100,
   audioFrameSamples = 1024,
-  includeVideo = true
+  includeVideo = true,
+  includeStss = true,
+  constantVideoSize = false
 } = {}) {
   const trak: Array<Record<string, unknown>> = []
   let offset = 1000
@@ -34,9 +36,11 @@ function createSyntheticMoov ({
           stbl: {
             stts: { entries: [{ count: videoFrameCount, delta: videoDelta }] },
             stsc: { entries: [{ firstChunk: 1, samplesPerChunk: 1 }] },
-            stsz: { entrySizes: stszSizes, sampleSize: 0 },
+            stsz: constantVideoSize
+              ? { entrySizes: [], sampleSize: 200 }
+              : { entrySizes: stszSizes, sampleSize: 0 },
             stco: { entries: stcoEntries },
-            stss: { entries: stssEntries }
+            ...(includeStss && { stss: { entries: stssEntries } })
           }
         }
       }
@@ -194,6 +198,35 @@ describe('moovToSegments audio grouping and tail merging', () => {
     const lastAudio = audioSegments[audioSegments.length - 1]
     expect(lastAudio.frames[lastAudio.frames.length - 1].index).toBe(259)
   })
+
+  test.each([
+    [false, false],
+    [false, true],
+    [true, false],
+    [true, true]
+  ])(
+    'treats every video frame as a key frame without stss box (memoryOpt=%s, constantVideoSize=%s)',
+    (memoryOpt, constantVideoSize) => {
+      const moov = createSyntheticMoov({
+        videoFrameCount: 100,
+        includeStss: false,
+        constantVideoSize
+      })
+
+      const result = moovToSegments(moov, {
+        segmentDuration: 2,
+        fixEditListOffset: false,
+        memoryOpt
+      })
+      expect(result).toBeDefined()
+      const videoFrames = result!.videoSegments.flatMap(({ frames }) => frames)
+
+      expect(videoFrames).toHaveLength(100)
+      expect(videoFrames.every(({ keyframe }) => keyframe)).toBe(true)
+      expect(videoFrames.every(({ size }) => size === 200)).toBe(true)
+      expect(result!.videoSegments[result!.videoSegments.length - 1].endTime).toBeCloseTo(4)
+    }
+  )
 
   test('preserves audio-only segmentation when there is no video track', () => {
     // Audio-only: 300 * 1024 / 44100 ≈ 6.966s, segDuration = 2s -> multiple segments

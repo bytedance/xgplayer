@@ -322,7 +322,7 @@ function getSegments(
 
   const timescale = track.mdia.mdhd?.timescale
   const { stts, stsc, stsz, stco, stss, ctts } = stbl
-  if (!timescale || !stts || !stsc || !stsz || !stco || (type === 'video' && !stss)) {
+  if (!timescale || !stts || !stsc || !stsz || !stco) {
     return []
   }
 
@@ -355,6 +355,9 @@ function getSegments(
   const stcoEntries = stco.entries
   const stszEntrySizes = stsz.entrySizes
   const stssEntries = stss?.entries
+  const isVideo = type === 'video'
+  // A video track without stss box only has key frames
+  const isAllKeyframes = isVideo && !stssEntries
   const cttsEntries = ctts?.entries
   const cttsArr: number[] = []
   const keyframeMap: Record<number, boolean> = {}
@@ -430,8 +433,10 @@ function getSegments(
         offset: stcoEntries[chunkIndex] + offsetInChunk,
         index: pos
       }
-      if (stssEntries) {
-        if (memoryOpt) {
+      if (isVideo) {
+        if (isAllKeyframes) {
+          frame.keyframe = true
+        } else if (memoryOpt && stssEntries) {
           if (pos + 1 === stssEntries[syncSampleIndex]) {
             frame.keyframe = true
             syncSampleIndex++
@@ -504,7 +509,7 @@ function getSegments(
   })
 
   const l = frames.length
-  if (!l || (stss && !frames[0].keyframe)) {
+  if (!l || (isVideo && !frames[0].keyframe)) {
     return []
   }
 
@@ -548,7 +553,7 @@ function getSegments(
   }
 
   let segGopStartIdx = 0
-  if (stss) {
+  if (isVideo) {
     const duration = segDuration * timescale
     for (let i = 0, l = gop.length; i < l; i++) {
       if (memoryOpt) {
