@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.0.28](https://github.com/bytedance/xgplayer/compare/v3.0.27...v3.0.28) (2026-12-31)
+
+### Bug Fixes
+
+- **monorepo:** Fix npm package README links and homepage metadata. ([4f017f9](https://github.com/bytedance/xgplayer/commit/4f017f963e8998014578c32485b0af4d678c63c4))
+
 ## [3.0.27](https://github.com/bytedance/xgplayer/compare/v3.0.26...v3.0.27) (2026-10-28)
 
 ### Features

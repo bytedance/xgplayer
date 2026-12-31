@@ -1,6 +1,6 @@
 {
   "name": "xgplayer-cast",
-  "version": "3.0.27",
+  "version": "3.0.28",
   "main": "dist/index.min.js",
   "module": "es/index.js",
   "typings": "es/index.d.ts",
@@ -38,6 +38,6 @@
   },
   "peerDependencies": {
     "core-js": ">=3.12.1",
-    "xgplayer": "3.0.27"
+    "xgplayer": "3.0.28"
   }
 }

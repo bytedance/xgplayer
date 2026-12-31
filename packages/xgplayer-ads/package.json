@@ -1,6 +1,6 @@
 {
   "name": "xgplayer-ads",
-  "version": "3.0.27",
+  "version": "3.0.28",
   "main": "dist/index.min.js",
   "module": "es/index.js",
   "typings": "es/index.d.ts",
@@ -34,12 +34,12 @@
   "dependencies": {
     "can-autoplay": "^3.0.2",
     "eventemitter3": "^4.0.7",
-    "xgplayer-streaming-shared": "3.0.27"
+    "xgplayer-streaming-shared": "3.0.28"
   },
   "peerDependencies": {
     "@types/google_interactive_media_ads_types": "*",
     "core-js": ">=3.12.1",
-    "xgplayer": "3.0.27"
+    "xgplayer": "3.0.28"
   },
   "peerDependenciesMeta": {
     "@types/google_interactive_media_ads_types": {

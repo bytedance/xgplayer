@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.0.28](https://github.com/bytedance/xgplayer/compare/v3.0.27...v3.0.28) (2026-12-31)
+
+### Bug Fixes
+
+- **streaming-shared:** Ensure empty streaming buffers report zero remaining duration. ([91a37a2](https://github.com/bytedance/xgplayer/commit/91a37a22981bcbe184a76e4f30ccb82acb3f6a5c))
+- **streaming-shared:** report range mismatch reason in FetchLoader errors ([75f7a3c](https://github.com/bytedance/xgplayer/commit/75f7a3c38fcccbe29cf66095382d9a7134b46887))
+- **streaming:** settle failed relative segment requests ([6960e27](https://github.com/bytedance/xgplayer/commit/6960e27aa6e2750c13c1544bec4d3795b31059bd))
+
 ## [3.0.27](https://github.com/bytedance/xgplayer/compare/v3.0.26...v3.0.27) (2026-10-28)
 
 ### Features

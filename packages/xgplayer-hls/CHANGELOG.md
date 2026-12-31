@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.0.28](https://github.com/bytedance/xgplayer/compare/v3.0.27...v3.0.28) (2026-12-31)
+
+### Bug Fixes
+
+- **hls,transmuxer:** prevent stalls across missing audio and track-count changes ([92fea52](https://github.com/bytedance/xgplayer/commit/92fea5242bf06b9de1e600439eeba1abf00b43fe))
+- **hls:** handle root-relative and slashless playlist base URLs ([02b7b5c](https://github.com/bytedance/xgplayer/commit/02b7b5c0a9da089f8cdb4670a2ed4fcd3a938a37))
+- **hls:** preserve playback position when trimming live playlists with separate audio ([2818809](https://github.com/bytedance/xgplayer/commit/28188095cf88d9c1d8647f0e2e090a97152f6214))
+- **hls:** Prevent HLS instances from sharing mutable manifest and fixer defaults. ([8e22748](https://github.com/bytedance/xgplayer/commit/8e227480fd4f243dcc1ed56e96269be64e22335d))
+- **hls:** Prevent start-time HLS playback from stalling when back-buffer eviction intersects a long GOP. ([7619ddd](https://github.com/bytedance/xgplayer/commit/7619ddd85379bc9aa889798744998ac23beccdea)), closes [#1977](https://github.com/bytedance/xgplayer/issues/1977)
+- **hls:** recognize AV1 codec strings in master playlists ([fbf6e52](https://github.com/bytedance/xgplayer/commit/fbf6e5227c881c1399f9722eff2bcfa2817dc93b))
+- **hls:** retain end dates when a playlist completes a date range ([e7e8cde](https://github.com/bytedance/xgplayer/commit/e7e8cde04915b0caffb21d60482110881977572e))
+
 ## [3.0.27](https://github.com/bytedance/xgplayer/compare/v3.0.26...v3.0.27) (2026-10-28)
 
 ### Bug Fixes

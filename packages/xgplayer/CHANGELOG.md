@@ -1,5 +1,26 @@
 # Changelog
 
+## [3.0.28](https://github.com/bytedance/xgplayer/compare/v3.0.27...v3.0.28) (2026-12-31)
+
+### Features
+
+- remove Helvetica Neue font css ([586f84e](https://github.com/bytedance/xgplayer/commit/586f84ee2c61c3768bff6d581c04e26f070b7f8a))
+- **xgplayer:** add Arabic language pack ([244fa15](https://github.com/bytedance/xgplayer/commit/244fa15a72e84da0f3e7f79b4c7775b222266aad))
+
+### Bug Fixes
+
+- **keyboard:** keep player shortcuts out of focused select controls ([45176a1](https://github.com/bytedance/xgplayer/commit/45176a16e4c40373cad44873161fb585784611a6))
+- **monorepo:** Fix npm package README links and homepage metadata. ([4f017f9](https://github.com/bytedance/xgplayer/commit/4f017f963e8998014578c32485b0af4d678c63c4))
+- **xgplayer:** add missing TEXTTRACK_OFF and correct Vietnamese strings ([87ced74](https://github.com/bytedance/xgplayer/commit/87ced745953edcd27e812afde8cb17038a21f592))
+- **xgplayer:** avoid preventDefault and stopPropagation on esc when not fullscreen ([c21013f](https://github.com/bytedance/xgplayer/commit/c21013fd55ecd3b055febb0ce3681d81c09df465))
+- **xgplayer:** deepCopy replaces a null destination value with the source object ([eba31d6](https://github.com/bytedance/xgplayer/commit/eba31d6da747167801e3b0f59aaeb26f326d20d3))
+- **xgplayer:** release timer IDs on teardown and callback errors ([7a929c2](https://github.com/bytedance/xgplayer/commit/7a929c225ecfb868fe143b2926d4ee9333a28cb5))
+- **xgplayer:** 初始化时保留键盘插件的禁用配置 ([e3f12ca](https://github.com/bytedance/xgplayer/commit/e3f12ca87d1e07e24fd7c2c6c2fe8cf7bbd96e3d))
+
+### Performance Improvements
+
+- **danmu:** isolate danmaku container layout and paint via CSS containment ([0bb022e](https://github.com/bytedance/xgplayer/commit/0bb022eb9d51fd5f43513062257b3a9a96747e59))
+
 ## [3.0.27](https://github.com/bytedance/xgplayer/compare/v3.0.26...v3.0.27) (2026-10-28)
 
 ### Bug Fixes

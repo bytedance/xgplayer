@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.0.28](https://github.com/bytedance/xgplayer/compare/v3.0.27...v3.0.28) (2026-12-31)
+
+### Bug Fixes
+
+- **flv:** reload when switching sources during VOD loading ([65d0185](https://github.com/bytedance/xgplayer/commit/65d01858c1a2d3068227dbc20cc944214f64918d))
+
 ## [3.0.27](https://github.com/bytedance/xgplayer/compare/v3.0.26...v3.0.27) (2026-10-28)
 
 ### Bug Fixes

@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.0.28](https://github.com/bytedance/xgplayer/compare/v3.0.27...v3.0.28) (2026-12-31)
+
+### Bug Fixes
+
+- **hls,transmuxer:** prevent stalls across missing audio and track-count changes ([92fea52](https://github.com/bytedance/xgplayer/commit/92fea5242bf06b9de1e600439eeba1abf00b43fe))
+- **transmuxer:** keep playing a TS stream after a damaged PES ([e745454](https://github.com/bytedance/xgplayer/commit/e7454547d6d6d4549ac75fa16f72abe3fcf4a4e7))
+- **transmuxer:** play TS streams with a network entry in the PAT ([9d33625](https://github.com/bytedance/xgplayer/commit/9d33625df478392d482b3074ddae1b470a0d392f))
+- **transmuxer:** play TS streams with AAC frames split between packets ([#2014](https://github.com/bytedance/xgplayer/issues/2014)) ([a18b36e](https://github.com/bytedance/xgplayer/commit/a18b36e8cb4277a87b1190eec0fe220e31b55aae))
+- **transmuxer:** read every PPS of MP4 videos ([a7bdc15](https://github.com/bytedance/xgplayer/commit/a7bdc15bc67f82bce1ae1a98b03256e14c4e2978))
+- **transmuxer:** read FLV metadata with null values ([83db0be](https://github.com/bytedance/xgplayer/commit/83db0be8c240562f35c5ba519b69154787d6c6a1))
+- **transmuxer:** show MP4 frames at the right time with negative offsets ([a9daea7](https://github.com/bytedance/xgplayer/commit/a9daea763b49e19c830515293a3d0ecaef28291b))
+- **transmuxer:** stop repeating the played part of fragmented MP4 videos ([bdcdfc9](https://github.com/bytedance/xgplayer/commit/bdcdfc996e78a1f94b7654b68ade6ea0a7d6f273))
+
 ## [3.0.27](https://github.com/bytedance/xgplayer/compare/v3.0.26...v3.0.27) (2026-10-28)
 
 ### Features

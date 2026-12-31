@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.0.28](https://github.com/bytedance/xgplayer/compare/v3.0.27...v3.0.28) (2026-12-31)
+
+### Bug Fixes
+
+- **monorepo:** Fix npm package README links and homepage metadata. ([4f017f9](https://github.com/bytedance/xgplayer/commit/4f017f963e8998014578c32485b0af4d678c63c4))
+- **mp4-loader:** play MP4 videos that only have key frames ([#2010](https://github.com/bytedance/xgplayer/issues/2010)) ([ba7eeb7](https://github.com/bytedance/xgplayer/commit/ba7eeb7d897f7608bf58e29a55fea4fb415aa775))
+- **mp4-loader:** solidify audio grouping, gate short audio tail merge, and migrate config/utils to TS ([a0b9e4b](https://github.com/bytedance/xgplayer/commit/a0b9e4bc92c63da2a272b20396c3b2040905a8df))
+
+### Performance Improvements
+
+- **mp4-loader:** scan sync samples without consuming the MP4 seek table ([0959aeb](https://github.com/bytedance/xgplayer/commit/0959aeb3be1398ea86a604c5d644d610d64d08de))
+
 ## [3.0.27](https://github.com/bytedance/xgplayer/compare/v3.0.26...v3.0.27) (2026-10-28)
 
 ### Bug Fixes
