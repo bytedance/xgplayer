@@ -1,6 +1,6 @@
 import type { Hls } from '../src/hls'
 import { Playlist } from '../src/hls/playlist'
-import { MasterPlaylist, MasterStream, MediaPlaylist, MediaSegment } from '../src/hls/manifest-loader/parser/model'
+import { AudioStream, MasterPlaylist, MasterStream, MediaPlaylist, MediaSegment } from '../src/hls/manifest-loader/parser/model'
 
 type PlaylistWithLegacy = Playlist & {
   currentLevel?: unknown
@@ -63,6 +63,82 @@ describe('Playlist', () => {
     expect(playlist.streams.length).toBe(0)
     expect(playlist.currentStream).toBe(null)
     expect(playlist.currentSegments).toBe(undefined)
+  })
+
+  describe('sliding live window', () => {
+    function media(firstSN: number) {
+      const page = new MediaPlaylist()
+      page.endSN = firstSN + 2
+      page.segments = [0, 1, 2].map((index) => {
+        const segment = new MediaSegment()
+        segment.sn = firstSN + index
+        segment.duration = 1
+        segment.start = index
+        return segment
+      })
+      return page
+    }
+
+    function livePlaylist(withAudio: boolean) {
+      const playlist = createPlaylist({ isLive: true, config: { maxPlaylistSize: 5 } })
+      const master = new MasterPlaylist()
+      const stream = new MasterStream()
+      stream.url = 'video.m3u8'
+      if (withAudio) stream.audioStreams.push(new AudioStream())
+      master.streams.push(stream)
+      playlist.upsertPlaylist(master)
+      playlist.upsertPlaylist(media(1), withAudio ? media(101) : undefined)
+      playlist.upsertPlaylist(media(4), withAudio ? media(104) : undefined)
+      return playlist
+    }
+
+    test.each([true, false])('preserves the current and next segments (audio: %s)', (withAudio) => {
+      const playlist = livePlaylist(withAudio)
+      playlist.moveSegmentPointer(4)
+      const current = playlist.currentSegment
+      const next = playlist.nextSegment!
+      const audio = playlist.getAudioSegment(next)
+      playlist.clearOldSegment()
+      expect(playlist.nbSegments).toBe(4)
+      expect(playlist.currentSegment).toBe(current)
+      expect(playlist.nextSegment).toBe(next)
+      if (withAudio) {
+        expect(audio?.sn).toBe(106)
+        expect(playlist.getAudioSegment(next)).toBe(audio)
+        expect(playlist.currentStream!.currentAudioStream!.segments[0].sn).toBe(103)
+      }
+    })
+
+    test('does not trim past a viewer behind the live window', () => {
+      const playlist = livePlaylist(true)
+      playlist.moveSegmentPointer(1)
+      playlist.clearOldSegment()
+      expect(playlist.currentSegment?.sn).toBe(2)
+      expect(playlist.nextSegment?.sn).toBe(3)
+      expect(playlist.getAudioSegment(playlist.nextSegment!)?.sn).toBe(103)
+    })
+
+    test('leaves the playlist intact until it exceeds both limits', () => {
+      const playlist = livePlaylist(true)
+      playlist.moveSegmentPointer(4)
+      const segments = playlist.currentSegments
+      playlist.clearOldSegment(6)
+      expect(playlist.currentSegments).toBe(segments)
+      playlist.dvrWindow = 6
+      playlist.clearOldSegment()
+      expect(playlist.currentSegments).toBe(segments)
+      playlist.dvrWindow = 0
+      playlist.clearOldSegment()
+      expect(playlist.currentSegments).toBe(segments)
+      expect(playlist.currentSegment?.sn).toBe(5)
+    })
+
+    test('keeps the first pending segment before playback starts', () => {
+      const playlist = livePlaylist(true)
+      playlist.clearOldSegment()
+      expect(playlist.hadSegmentLoaded).toBe(false)
+      expect(playlist.nextSegment?.sn).toBe(1)
+    })
   })
 
   test('upsert media playlist and segments', () => {

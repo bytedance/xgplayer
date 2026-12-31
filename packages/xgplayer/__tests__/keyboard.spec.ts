@@ -28,13 +28,22 @@ describe('keyboard initialization', () => {
       emitUserAction: jest.fn(),
       unRegisterPlugin: jest.fn()
     }
+    const select = document.createElement('select')
+    select.add(new Option('English'))
+    select.add(new Option('Spanish'))
+    select.selectedIndex = 1
+    document.body.appendChild(select)
     pluginsManager.init(player)
     try {
       pluginsManager.register(player, Keyboard)
+      select.focus()
+      expect(pressLeft(select)).toBe(false)
+      expect(player.currentTime).toBe(30)
       expect(pressLeft(player.root)).toBe(root)
       expect(pressLeft(document.body)).toBe(body)
       expect(player.emit).toHaveBeenCalledTimes(Number(root) + Number(body))
     } finally {
+      select.remove()
       pluginsManager.destroy(player)
     }
   })

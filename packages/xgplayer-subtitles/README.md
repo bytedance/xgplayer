@@ -52,6 +52,10 @@ Text subtitles support WebVTT, SRT, and ASS. WebVTT and SRT timestamps use
 milliseconds, while ASS timestamps use centiseconds; all are converted to
 seconds for synchronization.
 
+In ASS dialogue, `\N` forces a line break and `\h` inserts a non-breaking space.
+A soft break (`\n`) inserts a space unless the script's `WrapStyle` or a dialogue
+override (`\q`) selects mode 2, where it also forces a line break.
+
 WebVTT, SRT, and ASS text can begin with an optional U+FEFF byte order mark (BOM).
 This also applies to subtitle text provided through `stringContent`.
 WebVTT cue identifiers on the line before a cue's timestamps are omitted
