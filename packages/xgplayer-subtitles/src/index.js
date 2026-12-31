@@ -1035,6 +1035,7 @@ export default class Subtitle extends EventEmitter {
   __render (jsonItems = []) {
     this._log('__render', jsonItems.length, this.config.domRender)
     const { renderMode, domRender } = this.config
+    const isVTT = !!this.currentText && this.currentText.format === 'vtt'
     if (jsonItems.length > 0 && domRender) {
       jsonItems.forEach(jsonItem => {
         let className = `text-track-${this.config.line}`
@@ -1054,22 +1055,22 @@ export default class Subtitle extends EventEmitter {
             // 用于宽度占位
             const _dom1 = Util.createDom('xg-text-track-span', '', attr, `${className} text-track-space`)
             this.innerRoot.appendChild(_dom1)
-            appendSubtitleText(_dom1, itemText)
+            appendSubtitleText(_dom1, itemText, isVTT)
             setTimeout(() => {
-              this._renderByWords(_dom, index, jsonItem.start, jsonItem.end, itemText)
+              this._renderByWords(_dom, index, jsonItem.start, jsonItem.end, itemText, isVTT)
             }, 600)
           } else {
-            appendSubtitleText(_dom, itemText)
+            appendSubtitleText(_dom, itemText, isVTT)
           }
         })
       })
     }
   }
 
-  _renderByWords (_dom, index, start, end, itemText) {
+  _renderByWords (_dom, index, start, end, itemText, isVTT) {
     const _textNode = document.createTextNode('')
     _dom.appendChild(_textNode)
-    const _words = Util.splitWords(getSubtitleTextContent(itemText))
+    const _words = Util.splitWords(getSubtitleTextContent(itemText, isVTT))
     let curTime = this._getPlayerCurrentTime()
     let duration = Util.toInt((end - curTime) * 1000)
     if (curTime >= end) {
