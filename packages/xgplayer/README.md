@@ -1,5 +1,9 @@
 <div align="center">
-  <img src="https://raw.githubusercontent.com/bytedance/xgplayer/master/xgplayer.png" width="384" height="96" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/bytedance/xgplayer/main/xgplayer-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/bytedance/xgplayer/main/xgplayer.png" />
+    <img alt="xgplayer" src="https://raw.githubusercontent.com/bytedance/xgplayer/main/xgplayer.png" width="384" />
+  </picture>
 </div>
 <div align="center">
   <a href="https://www.npmjs.com/package/xgplayer" target="_blank">
