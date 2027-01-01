@@ -108,10 +108,10 @@ describe('MPD SegmentTemplate parsing', () => {
     xhrMock.mockReset()
   })
 
-  const parseTemplate = async (template: string) => {
+  const parseTemplate = async (template: string, duration = 'PT6S') => {
     xhrMock.mockResolvedValue({
       responseText: `<?xml version="1.0" encoding="UTF-8"?>
-        <MPD type="static" mediaPresentationDuration="PT6S">
+        <MPD type="static" mediaPresentationDuration="${duration}">
           <Period>
             <AdaptationSet mimeType="video/mp4">
               <SegmentTemplate ${template} />
@@ -174,6 +174,18 @@ describe('MPD SegmentTemplate parsing', () => {
     expect(media).toEqual([
       'https://example.com/vod/seg-1.m4s',
       'https://example.com/vod/seg-2.m4s'
+    ])
+  })
+
+  test('reads a mediaPresentationDuration that has a date part', async () => {
+    const { media } = await parseTemplate(
+      'timescale="1" duration="2" initialization="init.m4s" media="seg-$Number$.m4s"',
+      'P0Y0M0DT0H0M6.000S'
+    )
+    expect(media).toEqual([
+      'https://example.com/vod/seg-1.m4s',
+      'https://example.com/vod/seg-2.m4s',
+      'https://example.com/vod/seg-3.m4s'
     ])
   })
 })
@@ -260,5 +272,14 @@ describe('util.durationConvert', () => {
     expect(durationConvert('PT1H')).toBe(3600)
     expect(durationConvert('PT1H30M')).toBe(5400)
     expect(durationConvert('PT1H5S')).toBe(3605)
+  })
+
+  test('counts the date part, where M before T is months and after T is minutes', () => {
+    expect(durationConvert('P0Y0M0DT0H3M30.000S')).toBe(210)
+    expect(durationConvert('P0DT1H')).toBe(3600)
+    expect(durationConvert('P1D')).toBe(86400)
+    expect(durationConvert('P1DT2H')).toBe(93600)
+    expect(durationConvert('P1Y2M')).toBe((365 + 60) * 86400)
+    expect(durationConvert('PT2M')).toBe(120)
   })
 })
