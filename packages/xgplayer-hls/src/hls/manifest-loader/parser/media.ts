@@ -97,6 +97,8 @@ export function parseMediaPlaylist(
         curCC++
         break
       case 'BYTERANGE':
+        // Describes the full segment, which is not loaded in low latency mode.
+        if (media.lowLatency) break
         curSegment.setByteRange(data || '', media.segments[media.segments.length - 1])
         break
       case 'PART':
@@ -112,6 +114,12 @@ export function parseMediaPlaylist(
           curSegment.duration = parseFloat(attr.DURATION)
           totalDuration += curSegment.duration
           curSegment.url = getAbsoluteUrl(attr.URI, parentUrl)
+          if (attr.BYTERANGE) {
+            curSegment.setByteRange(
+              attr.BYTERANGE,
+              media.segments[media.segments.length - 1]
+            )
+          }
           if (curKey) curSegment.key = curKey.clone(curSN)
           if (curInitSegment) curSegment.initSegment = curInitSegment
           media.segments.push(curSegment)
@@ -177,15 +185,15 @@ export function parseMediaPlaylist(
       case 'MAP':
         {
           const attr = parseAttr(data || '')
-          curSegment.url = getAbsoluteUrl(attr.URI, parentUrl)
-          if (attr.BYTERANGE) curSegment.setByteRange(attr.BYTERANGE)
-          curSegment.isInitSegment = true
-          curSegment.sn = 0
+          // Tags before EXT-X-MAP, such as EXT-X-BYTERANGE, belong to the next media segment.
+          curInitSegment = new MediaSegment(parentUrl)
+          curInitSegment.url = getAbsoluteUrl(attr.URI, parentUrl)
+          if (attr.BYTERANGE) curInitSegment.setByteRange(attr.BYTERANGE)
+          curInitSegment.isInitSegment = true
+          curInitSegment.sn = 0
           if (curKey) {
-            curSegment.key = curKey.clone(0)
+            curInitSegment.key = curKey.clone(0)
           }
-          curInitSegment = curSegment
-          curSegment = new MediaSegment(parentUrl)
         }
         break
       case 'SKIP':
