@@ -170,7 +170,7 @@ export class MediaSegment {
       start = prevSegment.byteRange[1] || 0
       if (start) start += 1
     } else {
-      start = parseInt(bytes[1] ?? '')
+      start = parseInt(bytes[1] ?? '0')
     }
     this.byteRange = [start, start + parseInt(bytes[0]) - 1]
   }

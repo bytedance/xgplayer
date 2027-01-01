@@ -35,6 +35,7 @@ function mockFetch(impl: () => Promise<Record<string, unknown>>) {
 
 describe('FetchLoader', () => {
   const realFetch = global.fetch
+  const realHeaders = global.Headers
 
   beforeEach(() => {
     logger.debug.mockClear()
@@ -42,6 +43,7 @@ describe('FetchLoader', () => {
 
   afterEach(() => {
     global.fetch = realFetch
+    global.Headers = realHeaders
   })
 
   test('rejects range request when status is not 206 and response is not redirected', async () => {
@@ -214,5 +216,34 @@ describe('FetchLoader', () => {
       ['X-Custom', 'abc'],
       ['rAnGe', 'bytes=0-1']
     ])
+  })
+
+  test('sends only the requested range when requests share a Headers instance', async () => {
+    // The Headers class of jsdom drops Range, a Map keeps it like browsers do.
+    global.Headers = Map as unknown as typeof Headers
+    const fetchMock = jest.fn(async (_url: string, _init: RequestInit) => ({
+      ok: true,
+      status: 206,
+      redirected: false,
+      url: 'https://example.com/video.mp4',
+      headers: createHeaders({}),
+      arrayBuffer: async () => new ArrayBuffer(10)
+    }))
+    global.fetch = fetchMock as unknown as typeof fetch
+
+    const headers = new Headers([['X-Custom', 'abc']])
+    const request = {
+      url: 'https://example.com/video.mp4',
+      logger,
+      responseType: ResponseType.ARRAY_BUFFER,
+      headers
+    }
+    await loadWithFetch({ ...request, range: [0, 9] })
+    await loadWithFetch({ ...request, range: [10, 19] })
+
+    const sent = fetchMock.mock.calls.map(([, init]) => init.headers as Headers)
+    expect(sent.map((x) => x.get('Range'))).toEqual(['bytes=0-9', 'bytes=10-19'])
+    expect(sent.map((x) => x.get('X-Custom'))).toEqual(['abc', 'abc'])
+    expect(headers.has('Range')).toBe(false)
   })
 })

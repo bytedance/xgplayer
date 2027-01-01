@@ -114,10 +114,14 @@ export class FetchLoader extends EventEmitter {
       if (request) {
         headers = request.headers
       } else {
-        headers = init.headers = init.headers || (hasHeadersCtor ? new Headers() : {})
+        // Callers can share one Headers instance between requests, so copy it.
+        headers = init.headers =
+          hasHeadersCtor && (!init.headers || init.headers instanceof Headers)
+            ? new Headers(init.headers)
+            : init.headers || {}
       }
       if (hasHeadersCtor && headers instanceof Headers) {
-        headers.append('Range', rangeValue)
+        headers.set('Range', rangeValue)
       } else if (Array.isArray(headers)) {
         headers = init.headers = [
           ...headers.filter(([key]) => key.toLowerCase() !== 'range'),

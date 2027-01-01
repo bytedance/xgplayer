@@ -96,17 +96,19 @@ export class SegmentLoader {
     const toLoad = []
 
     this.hls.emit(EVENT.LOAD_START, { url: seg.url })
-    toLoad[0] = segLoader.load(seg.url)
+    toLoad[0] = segLoader.load(seg.url, { range: seg.byteRange ?? undefined })
     if (loadInit && seg.initSegment) {
-      const mapUrl = seg.initSegment.url
-      map = this._mapCache[mapUrl]
+      const { url: mapUrl, byteRange: mapRange } = seg.initSegment
+      // One file can hold several init segments, each in its own byte range.
+      const mapCacheKey = mapRange ? `${mapUrl}:${mapRange}` : mapUrl
+      map = this._mapCache[mapCacheKey]
       if (!map) {
         this.hls.emit(EVENT.LOAD_START, { url: mapUrl })
-        toLoad[1] = segLoader.load(mapUrl).then((r) => {
+        toLoad[1] = segLoader.load(mapUrl, { range: mapRange ?? undefined }).then((r) => {
           if (r) {
             const l = Object.keys(this._mapCache)
             if (l > 30) this._mapCache = {}
-            map = this._mapCache[mapUrl] = r.data
+            map = this._mapCache[mapCacheKey] = r.data
             this._emitOnLoaded(r, mapUrl)
           }
         })
