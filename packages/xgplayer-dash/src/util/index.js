@@ -77,11 +77,18 @@ util.padStart = function (str, length, pad) {
  * @return {String}       [秒数]
  */
 util.durationConvert = function (value) {
-  const match = /PT(?:([\d.]+)H)?(?:([\d.]+)M)?(?:([\d.]+)S)?/.exec(value) || []
-  const Hours = parseFloat(match[1]) || 0
-  const Minutes = parseFloat(match[2]) || 0
-  const Seconds = parseFloat(match[3]) || 0
-  return Hours * 3600 + Minutes * 60 + Seconds
+  const durationReg =
+    /P(?:([\d.]+)Y)?(?:([\d.]+)M)?(?:([\d.]+)D)?(?:T(?:([\d.]+)H)?(?:([\d.]+)M)?(?:([\d.]+)S)?)?/
+  const match = durationReg.exec(value) || []
+  const Years = parseFloat(match[1]) || 0
+  const Months = parseFloat(match[2]) || 0
+  const Days = parseFloat(match[3]) || 0
+  const Hours = parseFloat(match[4]) || 0
+  const Minutes = parseFloat(match[5]) || 0
+  const Seconds = parseFloat(match[6]) || 0
+  // Years and months have no fixed length; count them as 365 and 30 days.
+  const totalDays = Years * 365 + Months * 30 + Days
+  return totalDays * 86400 + Hours * 3600 + Minutes * 60 + Seconds
 }
 
 /**
