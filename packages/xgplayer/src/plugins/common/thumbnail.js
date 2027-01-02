@@ -50,8 +50,7 @@ export default class Thumbnail extends BasePlugin {
       this.initThumbnail()
     }
     this.on([Events.DURATION_CHANGE], () => {
-      const { pic_num, interval } = this.config
-      this.usable && (this.interval = interval > 0 ? interval : Math.round(this.player.duration * 1000 / pic_num) / 1000)
+      this.usable && (this.interval = this.getInterval())
     })
   }
 
@@ -75,9 +74,9 @@ export default class Thumbnail extends BasePlugin {
   }
 
   initThumbnail () {
-    const { width, height, pic_num, interval } = this.config
+    const { width, height } = this.config
     this.ratio = width / height * 100
-    this.interval = interval || Math.round(this.player.duration / pic_num)
+    this.interval = this.getInterval()
     this._preloadMark = {}
     // this.preload(0)
     // this.preIndex = new Array(urls.length)
@@ -88,6 +87,22 @@ export default class Thumbnail extends BasePlugin {
     // width && (this.root.style.width = `${width}px`)
     // height && (this.root.style.height = `${height}px`)
     // this.root.style.backgroundSize = `${width * col}px auto`
+  }
+
+  /**
+   * Seconds of video covered by one preview picture.
+   * Sprites are often cut every N whole seconds, so the rounded value is used
+   * as long as it is less than one picture off over the whole video.
+   * @returns { number }
+   */
+  getInterval () {
+    const { pic_num, interval } = this.config
+    if (interval > 0) {
+      return interval
+    }
+    const { duration } = this.player
+    const rounded = Math.round(duration / pic_num)
+    return Math.abs(duration / rounded - pic_num) < 1 ? rounded : duration / pic_num
   }
 
   getUrlByIndex (index) {
@@ -116,7 +131,7 @@ export default class Thumbnail extends BasePlugin {
 
   getPosition (now, containerWidth = 0, containerHeight = 0) {
     const { pic_num, row, col, width, height } = this.config
-    this.interval = Math.round(this.player.duration / pic_num)
+    this.interval = this.getInterval()
     let index = Math.ceil(now / this.interval) // 当前时间对应的图像索引
     index = index > pic_num ? pic_num : index
     const urlIndex = index < row * col ? 0 : (Math.ceil(index / (row * col)) - 1)// 当前图像所在的url索引
