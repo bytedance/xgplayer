@@ -571,7 +571,8 @@ util.setStyleFromCsstext = function (dom, text) {
     })
   } else {
     Object.keys(text).map(key => {
-      dom.style[key] = text[key]
+      const [value, priority] = `${text[key]}`.split(/\s*!(?=important$)/)
+      dom.style.setProperty(key, value, priority || '')
     })
   }
 }
@@ -597,31 +598,17 @@ function checkIsIn (key, list) {
  * @param { Array<string> } [list] attribute names to filter
  * @returns { {} | {[propName: string]: any;} }
  */
-util.filterStyleFromText = function (dom, list = ['width', 'height', 'top', 'left', 'bottom', 'right', 'position', 'z-index', 'padding', 'margin', 'transform']) {
-  const _cssText = dom.style.cssText
-  if (!_cssText) {
-    return {}
-  }
-  const styleArr = _cssText.replace(/\s+/g, '').split(';')
+util.filterStyleFromText = function (dom, list = ['width', 'height', 'top', 'left', 'bottom', 'right', 'inset', 'border', 'position', 'z-index', 'padding', 'margin', 'transform']) {
+  const { style } = dom
   const ret = {}
-  const remain = {}
-  styleArr.map(item => {
-    if (item) {
-      const arr = item.split(':')
-      if (arr.length > 1) {
-        if (checkIsIn(arr[0], list)) {
-          ret[arr[0]] = arr[1]
-          // dom.style[arr[0]] = 'initial'
-        } else {
-          remain[arr[0]] = arr[1]
-        }
-      }
+  // Only take the names from cssText: values can contain spaces, ':' and ';'
+  style.cssText.split(';').forEach(item => {
+    const key = item.split(':')[0].trim()
+    const value = style.getPropertyValue(key)
+    if (value && checkIsIn(key, list)) {
+      ret[key] = style.getPropertyPriority(key) ? `${value} !important` : value
+      style.removeProperty(key)
     }
-  })
-  dom.setAttribute('style', '')
-  Object.keys(remain).map(key => {
-    // netStyle += `${key}: ${remain[key]};`
-    dom.style[key] = remain[key]
   })
   return ret
 }
