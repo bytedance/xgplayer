@@ -911,7 +911,10 @@ export class MP4Parser {
         ret.firstSampleFlags = readBig32(data, offset)
         offset += 4
       }
-      if (dataLen > offset) {
+      ret.samples = []
+      const hasSampleTable = flags & 0xf00
+      // Without a table, all samples use the default values of the fragment
+      if (dataLen > offset || !hasSampleTable) {
         ret.samples = new Array(sampleCount)
         let sample
         for (let i = 0; i < sampleCount; i++) {
