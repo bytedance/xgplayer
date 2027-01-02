@@ -6,7 +6,9 @@ const VTT_NOTE = /^NOTE(?:[ \t]|$)/
 const VTT_STYLE = /^STYLE+$/
 // eslint-disable-next-line no-useless-escape
 const VTT_CUE = /^\:\:cue/
-const VTT_CUEND = /^}+$/
+const VTT_CUE_RULE =
+  /^\s*::cue\s*(?:\(((?:[^(){}]|\([^(){}]*\))*)\)\s*)?(?:,[^{}]*)?\{([^{}]*)$/
+const CSS_COMMENT = /\/\*.*?(?:\*\/|$)/g
 const ASS_CHECK = /^\uFEFF?\[Script Info\].*/
 
 // const HTML_REGEX = /<[a-zA-Z]+.*?>([\s\S]*?)<\/[a-zA-Z]*?>/  匹配html标签
@@ -251,9 +253,6 @@ export default class SubTitleParser {
     let lastSubTitle = null
     // let lastTime = null
     let isLastSpace = false
-    let isCueStart = false
-    let styleInfo = null
-    let styleHeader = null
     const styles = []
     while (i < arr.length) {
       const str = getByIndex(i, arr).trim()
@@ -261,6 +260,31 @@ export default class SubTitleParser {
       if (isWebVTT && isLastSpace && VTT_NOTE.test(arr[i])) {
         while (i < arr.length && arr[i].trim()) {
           i++
+        }
+        continue
+      }
+      // A style block ends at a blank line or the next cue, wherever its braces are.
+      if (VTT_STYLE.test(str) && VTT_CUE.test(getByIndex(i + 1, arr).trim())) {
+        let css = ''
+        i++
+        // Two invalid forms are still accepted: a blank line inside the first rule,
+        // and a "STYLE" line without a blank line before it.
+        while (
+          i < arr.length &&
+          !arr[i].includes('-->') &&
+          !VTT_STYLE.test(arr[i].trim()) &&
+          (arr[i].trim() || !css.includes('}'))
+        ) {
+          css += arr[i].trim()
+          i++
+        }
+        // Stop at any other rule: "::cue" rules nested in "@media" depend on its condition.
+        for (const rule of css.replace(CSS_COMMENT, '').split('}')) {
+          const match = VTT_CUE_RULE.exec(rule)
+          if (!match) {
+            break
+          }
+          styles.push({ key: match[1] || '', style: match[2] })
         }
         continue
       }
@@ -273,29 +297,6 @@ export default class SubTitleParser {
         SubTitleParser.checkIsTime(getByIndex(i + 1, arr))
       if (!str || isCueId || (isLastSpace && isNumber(str))) {
         isLastSpace = !str
-      } else if (VTT_CUE.test(str) && VTT_STYLE.test(getByIndex(i - 1, arr).trim())) {
-        isCueStart = true
-        const cueMatch = /\((.+?)\)/g.exec(str)
-        if (!cueMatch) {
-          styleHeader = ''
-        } else {
-          styleHeader = cueMatch[1]
-        }
-        styleInfo = ''
-      } else if (isCueStart) {
-        if (VTT_CUEND.test(str)) {
-          styles.push({
-            key: styleHeader || '',
-            style: styleInfo || ''
-          })
-          styleInfo = null
-          styleHeader = null
-          isCueStart = false
-        } else {
-          // console.log('parseVTTStyle', str)
-          // this.parseVTTStyle(str, styles)
-          styleInfo += str
-        }
       } else if (str) {
         isLastSpace = false
         const time = this.checkIsTime(arr[i])

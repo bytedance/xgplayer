@@ -235,6 +235,72 @@ describe('WebVTT comments', () => {
   })
 })
 
+describe('WebVTT style blocks', () => {
+  test.each([
+    ['on one line', ['::cue(.notice) { color: rgb(0, 0, 255); }']],
+    ['closed after its last declaration', ['::cue(.notice) {', 'color: rgb(0, 0, 255); }']],
+    ['with a blank line inside', ['::cue(.notice) {', '', 'color: rgb(0, 0, 255);', '}']]
+  ])('reads a rule %s and the cues after it', async (_, rule) => {
+    const { list, styles } = await loadText({
+      stringContent: ['WEBVTT', '', 'STYLE', ...rule, '', '00:01.000 --> 00:02.000', 'Hello'].join('\n')
+    })
+
+    expect(list.map(group => group.list.map(cue => cue.text))).toEqual([[['Hello']]])
+    expect(styles?.map(({ key, style }) => [key, style.trim()])).toEqual([['.notice', 'color: rgb(0, 0, 255);']])
+  })
+
+  test('reads the rules of each block without showing CSS in captions', async () => {
+    const stringContent = [
+      'WEBVTT',
+      '',
+      '00:01.000 --> 00:02.000',
+      'First',
+      '',
+      'STYLE',
+      '::cue {color: white}',
+      '/* ::cue(.old) {color: red} */',
+      '::cue(.notice) {color: blue}',
+      '@media (max-width: 600px) {',
+      '::cue {color: green}',
+      '::cue(.notice) {color: green}',
+      '}',
+      'STYLE',
+      '::cue(.loud) {color: gold}',
+      '::cue-region {color: green}',
+      '00:03.000 --> 00:04.000',
+      'Second'
+    ].join('\n')
+
+    const { list, styles } = await loadText({ stringContent })
+
+    expect(list[0].list.map(cue => cue.text)).toEqual([['First'], ['Second']])
+    expect(styles).toEqual([
+      { key: '', style: 'color: white' },
+      { key: '.notice', style: 'color: blue' },
+      { key: '.loud', style: 'color: gold' }
+    ])
+  })
+
+  test('keeps the cues after a style block without rules', async () => {
+    const stringContent = [
+      'WEBVTT',
+      '',
+      '00:01.000 --> 00:02.000',
+      'First',
+      'STYLE',
+      '::cue()',
+      '',
+      '00:03.000 --> 00:04.000',
+      'Second'
+    ].join('\n')
+
+    const { list, styles } = await loadText({ stringContent })
+
+    expect(list[0].list.map(cue => cue.text)).toEqual([['First'], ['Second']])
+    expect(styles).toEqual([])
+  })
+})
+
 describe('subtitle byte order marks', () => {
   afterEach(() => {
     const style = document.getElementById('xg-text-track-style')
