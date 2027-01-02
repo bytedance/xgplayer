@@ -2,6 +2,13 @@ import { VideoTrack, AudioTrack, MetadataTrack, VideoSample, AudioSample } from 
 import { concatUint8Array, readBig32 } from '../utils'
 import { MP4Parser } from './mp4-parser'
 
+// The end of the sample data, from the start of the moof box
+function getTrafDataEnd ({ tfhd, trun }) {
+  if (!trun) return 0
+  const defaultSize = tfhd?.defaultSampleSize || 0
+  return trun.samples.reduce((end, { size }) => end + (size || defaultSize), trun.dataOffset || 0)
+}
+
 export class FMP4Demuxer {
   __loadedMoofWraps = []
   __lastRemainData = null
@@ -65,7 +72,7 @@ export class FMP4Demuxer {
       moofBoxes.filter(moofBox => moofBox.size <= moofBox.data.length).forEach(moofBox => {
         const moof = MP4Parser.moof(moofBox)
         // 通过（trun.dataOffset + all samples的合并值）最大值计算得到下一个moof.start，也可以通过mdat box获取，此处为前者逻辑
-        this.__nextMoofStart = moof.start + Math.max(...moof.traf.map(v => v.trun.samples.reduce((ret, w) => ret + w.size, v.trun.dataOffset || 0)))
+        this.__nextMoofStart = moof.start + Math.max(moofBox.size, ...moof.traf.map(getTrafDataEnd))
         // The moof is already known after seeking back
         if (this.__loadedMoofWraps.some(({ start }) => start === moof.start)) return
         this.__loadedMoofWraps.push({
